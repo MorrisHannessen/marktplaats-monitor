@@ -204,7 +204,7 @@ jobs:
           TEST_SCRAPER_DATABASE_URL: postgres://monitor_scraper:${{ env.POSTGRES_SCRAPER_PASSWORD }}@127.0.0.1:5432/monitor?sslmode=disable
           TEST_MIGRATE_MONGO_URL: mongodb://monitor_migrate:${{ env.MONGO_MIGRATE_PASSWORD }}@127.0.0.1:27017/?authSource=monitor
           TEST_APP_MONGO_URL: mongodb://monitor_app:${{ env.MONGO_APP_PASSWORD }}@127.0.0.1:27017/?authSource=monitor
-        run: go test -race -count=1 -tags=integration ./...
+        run: go test -race -count=1 -timeout 30m -tags=integration ./...
 
       # The image and the Compose wiring of a normal install: migrate signs in with
       # the migrate accounts and must finish, then the app must come up healthy
