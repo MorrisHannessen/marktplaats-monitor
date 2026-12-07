@@ -1,0 +1,152 @@
+name: image
+
+# Builds the image, scans it, and starts the whole stack from it the way a
+# server runs it (compose.prod.yaml), also through Caddy. Nothing is pushed to
+# a registry and nothing is deployed: the workflow needs no secrets, so it runs
+# the same on a fork.
+#
+# It runs for changes to the image, the production Compose wiring, the
+# dependencies or the database schema. Keep the two lists of paths the same.
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - compose.yaml
+      - compose.prod.yaml
+      - caddy/**
+      - config/**
+      - go.mod
+      - go.sum
+      - frontend/package.json
+      - frontend/bun.lock
+      - internal/db/migrations/**
+      - internal/products/products.go
+      - .github/workflows/image.yml
+      - .trivyignore.yaml
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - compose.yaml
+      - compose.prod.yaml
+      - caddy/**
+      - config/**
+      - go.mod
+      - go.sum
+      - frontend/package.json
+      - frontend/bun.lock
+      # The Postgres migrations and the MongoDB collections, validators and
+      # indexes.
+      - internal/db/migrations/**
+      - internal/products/products.go
+      - .github/workflows/image.yml
+      # What the scan accepts for now.
+      - .trivyignore.yaml
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run for the previous one.
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CANDIDATE: marktplaats-monitor:candidate
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Dockerfile runs the frontend and Go unit tests again while building.
+      # This builds for the runner's own platform. The Dockerfile
+      # cross-compiles, so `docker build --platform linux/arm64 .` makes an
+      # arm64 image the same way.
+      - name: Build the image
+        run: |
+          docker build --pull \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --tag "$CANDIDATE" .
+
+      # Fails on high or critical vulnerabilities in the image's OS packages
+      # and Go binary for which a fixed version exists. Trivy runs from its
+      # image, pinned by digest, rather than as a third-party action, and reads
+      # a saved copy of the image instead of getting the Docker socket. A
+      # finding accepted for now is in .trivyignore.yaml, until its end date.
+      - name: Scan the image
+        run: |
+          mkdir -p "${RUNNER_TEMP}/scan"
+          docker save "$CANDIDATE" -o "${RUNNER_TEMP}/scan/candidate.tar"
+          docker run --rm \
+            -v "${RUNNER_TEMP}/scan:/scan:ro" \
+            -v "$PWD/.trivyignore.yaml:/trivyignore.yaml:ro" \
+            aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c \
+            image --no-progress --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed \
+            --ignorefile /trivyignore.yaml --input /scan/candidate.tar
+          rm -rf "${RUNNER_TEMP}/scan"
+
+      # Random passwords and keys for this run only; everything is thrown away
+      # with the runner.
+      - name: Generate passwords
+        run: |
+          for name in POSTGRES_ADMIN POSTGRES_MIGRATE POSTGRES_APP POSTGRES_SCRAPER MONGO_ROOT MONGO_MIGRATE MONGO_APP; do
+            value=$(openssl rand -hex 24)
+            echo "::add-mask::$value"
+            echo "${name}_PASSWORD=$value" >> "$GITHUB_ENV"
+          done
+          value=$(openssl rand -base64 32)
+          echo "::add-mask::$value"
+          echo "APP_ENCRYPTION_KEY=$value" >> "$GITHUB_ENV"
+          value=$(openssl rand -base64 32)
+          echo "::add-mask::$value"
+          echo "SCRAPER_ENCRYPTION_KEY=$value" >> "$GITHUB_ENV"
+
+      # As on a server: compose.prod.yaml runs the image instead of building,
+      # migrate must finish, the app must become healthy, and a second migrate
+      # must change nothing.
+      - name: Start the whole stack from the image
+        env:
+          IMAGE: ${{ env.CANDIDATE }}
+        run: |
+          docker compose -f compose.yaml -f compose.prod.yaml config --quiet
+          docker compose -f compose.yaml -f compose.prod.yaml up --detach --no-build --wait --wait-timeout 180
+          docker compose -f compose.yaml -f compose.prod.yaml run --rm migrate
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 2 http://127.0.0.1:8080/healthz
+
+      # The way visitors come in: through Caddy. For localhost Caddy makes its
+      # own certificate and never asks Let's Encrypt. Then once more with an
+      # allowlist (APP_ALLOW_IPS): these requests arrive from the Docker
+      # gateway, which is not on it, so Caddy must refuse the site and still
+      # answer /healthz, which a deploy script or an uptime check asks for.
+      - name: Through Caddy
+        env:
+          IMAGE: ${{ env.CANDIDATE }}
+          APP_DOMAIN: localhost
+        run: |
+          docker compose -f compose.yaml -f compose.prod.yaml --profile public up --detach --no-build --wait --wait-timeout 120
+          headers="$(curl -fsSk --retry 5 --retry-all-errors --retry-delay 2 --max-time 10 -D - -o /dev/null https://localhost/healthz)"
+          echo "$headers"
+          grep -qi '^strict-transport-security: max-age=' <<<"$headers"
+          curl -fsS -o /dev/null -w '%{http_code} %{redirect_url}\n' http://localhost/ | grep -qx '308 https://localhost/'
+          # Without a list everyone gets in, so the 403 below is the list's.
+          curl -fsSk --max-time 10 -o /dev/null -w 'no list: / %{http_code}\n' https://localhost/
+
+          APP_ALLOW_IPS=203.0.113.1 docker compose -f compose.yaml -f compose.prod.yaml --profile public up --detach --no-build --wait --wait-timeout 120
+          curl -fsSk --retry 5 --retry-all-errors --retry-delay 2 --max-time 10 -o /dev/null -w 'with a list: /healthz %{http_code}\n' https://localhost/healthz
+          refused="$(curl -sSk --max-time 10 -w '\n%{http_code}' https://localhost/)"
+          echo "with a list: / $refused"
+          [ "$(tail -n 1 <<<"$refused")" = 403 ]
+
+      - name: Logs
+        if: failure()
+        env:
+          IMAGE: ${{ env.CANDIDATE }}
+        run: docker compose -f compose.yaml -f compose.prod.yaml logs

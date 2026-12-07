@@ -1,0 +1,17 @@
+# The secrets scan of the lint job (.github/workflows/test.yml) reads this:
+# gitleaks' own rules, minus the test files below, which hold made-up keys
+# that look real to it. Nothing else in these files is scanned either, so
+# never put a real key in a test. For a fake key in another file, end its line
+# with `// gitleaks:allow` instead of adding the file here
+# (docs/DEVELOPMENT.md#security-checks).
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up keys in tests"
+paths = [
+  '''internal/db/schema_integration_test\.go$''',
+  '''internal/marktplaats/session/fixtures_test\.go$''',
+  '''internal/store/secrets_test\.go$''',
+  '''internal/web/ai_routes_test\.go$''',
+]

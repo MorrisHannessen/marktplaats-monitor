@@ -1,0 +1,39 @@
+{
+  "source": "synthetic",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "GET",
+    "url": "https://www.marktplaats.nl/v/api/bids/<LISTING_ID>",
+    "headers": {
+      "x-mp-xsrf": "<XSRF_TOKEN>",
+      "cookie": "<COOKIE:session>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "bids": [
+        {
+          "id": "<OTHER_BID_ID>",
+          "value": 2200,
+          "date": "2026-11-18T11:00:00Z",
+          "user": {
+            "id": "<OTHER_USER_ID>",
+            "nickname": "<NAME>"
+          }
+        }
+      ],
+      "currentMinimumBid": 2300
+    }
+  },
+  "varies": [
+    "response.body.bids",
+    "response.body.currentMinimumBid"
+  ],
+  "assumed": [],
+  "notes": "Made up: another user's bid only, before the account bids and after it takes its bid back. Fields as in bids-list; how currentMinimumBid follows the highest bid is a guess."
+}

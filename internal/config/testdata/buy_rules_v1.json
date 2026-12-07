@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "mode": "auto",
+  "price": {
+    "opening": "percent",
+    "opening_percent": 70,
+    "max_cents": 32500,
+    "step_cents": 1000
+  },
+  "bid_listings": {
+    "allowed": true,
+    "max_cents": 30000
+  },
+  "pickup": {
+    "allowed": true,
+    "max_km": 40
+  },
+  "shipping": {
+    "allowed": true,
+    "max_cost_cents": 795,
+    "only_with_buyer_protection": false
+  },
+  "pay_without_yes": true,
+  "scam": {
+    "stop_from": "percent",
+    "stop_percent": 45
+  },
+  "negotiations": {
+    "max_open": 3,
+    "stop_others_on_deal": false
+  },
+  "tone": "kort en vriendelijk"
+}

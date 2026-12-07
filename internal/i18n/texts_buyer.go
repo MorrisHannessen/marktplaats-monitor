@@ -1,0 +1,35 @@
+package i18n
+
+// Texts of the AI buyer's negotiations (#77): why a negotiation or a question
+// can't be changed or answered.
+var _ = register(map[string][2]string{
+	"buyer.not_found":                {"Deze onderhandeling bestaat niet (meer).", "This negotiation doesn't exist (any more)."},
+	"buyer.pickup_at":                {"Zeg om welke ophaalafspraak het gaat (at_ms).", "Say which pickup this is about (at_ms)."},
+	"buyer.listing_gone":             {"Deze advertentie is er niet meer.", "This listing is gone."},
+	"buyer.pickup_time":              {"Dat past niet bij de ophaaltijd: Lukt niet kan tot de afspraak, Gelukt of Niet gelukt vanaf de afspraak.", "That doesn't fit the pickup's time: Can't make it is for before it, Picked up or Didn't work for after it."},
+	"buyer.no_pickup":                {"Er staat geen ophaalafspraak (meer) die hierbij hoort.", "There is no pickup (any more) this belongs to."},
+	"buyer.not_allowed":              {"Dat kan niet meer in deze onderhandeling.", "That can't be done in this negotiation any more."},
+	"buyer.product":                  {"Dit product bestaat niet of is gestopt.", "This product doesn't exist or was stopped."},
+	"buyer.listing":                  {"Dit is geen advertentie van Marktplaats.", "This isn't a Marktplaats listing."},
+	"buyer.approval_not_found":       {"Deze vraag bestaat niet (meer).", "This question doesn't exist (any more)."},
+	"buyer.approval_answered":        {"Deze vraag is al beantwoord.", "This question was already answered."},
+	"buyer.approval_expired":         {"Deze vraag is verlopen.", "This question has expired."},
+	"buyer.approval_no_longer_holds": {"Dit voorstel klopt niet meer. De AI denkt opnieuw.", "This proposal no longer holds. The AI thinks again."},
+	"buyer.approval_superseded":      {"Er is intussen iets veranderd in deze onderhandeling. Deze vraag geldt niet meer.", "Something changed in this negotiation meanwhile. This question no longer holds."},
+	"buyer.answer_invalid":           {"Antwoord met ja, nee, een instructie, een eigen bericht of stop.", "Answer yes, no, an instruction, your own message or stop."},
+	"buyer.approval_cancelled":       {"Deze vraag is ingetrokken: de onderhandeling is gepauzeerd, overgenomen of gestopt.", "This question was withdrawn: the negotiation was paused, taken over or ended."},
+	"buyer.cursor":                   {"Deze lijst kan niet verder.", "This list can't go on from there."},
+	"buyer.seller_skipped":           {"Deze verkoper heeft bezwaar gemaakt: van hem of haar bewaren we niets meer.", "This seller objected: we keep nothing about them any more."},
+	"buyer.off":                      {"Dit account kan de AI-koper niet gebruiken.", "This account can't use the AI buyer."},
+	"buyer.rules_off":                {"De koopregels van dit product staan uit.", "This product's buying rules are off."},
+	"buyer.view":                     {"Kies lopende, afgeronde, wachtende onderhandelingen of afspraken om op te halen.", "Choose open, finished or waiting negotiations, or pickups."},
+	"buyer.send_invalid":             {"Schrijf een bericht, of een bod van 1 cent tot €100.000.", "Write a message, or a bid from 1 cent to €100,000."},
+	"buyer.state_invalid":            {"Kies een stand die kan, met de prijs als je die afsprak.", "Choose a possible state, with the price if you agreed one."},
+	"buyer.not_yours":                {"De AI voert deze onderhandeling. Neem hem eerst over.", "The AI runs this negotiation. Take it over first."},
+	"buyer.paused":                   {"Deze onderhandeling is gepauzeerd. Hervat hem eerst.", "This negotiation is paused. Resume it first."},
+	"buyer.stopped":                  {"De AI-koper staat stil voor dit account, dit product of iedereen. Hervat hem eerst.", "The AI buyer is stopped for this account, this product or everyone. Resume it first."},
+	"buyer.open_cap":                 {"Je hebt het maximum aantal lopende onderhandelingen. Er start geen nieuwe tot er een afloopt.", "You have the most negotiations at once. No new one starts until one ends."},
+	"buyer.spend_cap_hit":            {"Dit gaat boven je bestedingslimiet; de AI vraagt het je eerst.", "This goes over your spend cap; the AI asks you first."},
+	"buyer.browser_only":             {"Dit kan alleen in de browser, niet met een sleutel.", "This can only be done in the browser, not with a key."},
+	"buyer.switch_invalid":           {"Geef aan of de AI-koper aan of uit moet.", "Say whether the AI buyer should be on or off."},
+})

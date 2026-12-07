@@ -1,0 +1,468 @@
+# The alert rules (#28, docs/MONITORING.md), made by hand from one list: keep
+# them in the same shape. Each fires once when a problem starts and once when
+# it's solved (policies.yaml). Only "Geen gegevens van de app" counts no data
+# and a failed query as a problem: when the app or Prometheus is down, the
+# other rules stay quiet, so one message says it.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: app
+    folder: Marktplaats Monitor
+    interval: 1m
+    rules:
+      - uid: mm-app-down
+        title: "Geen gegevens van de app"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(up{job=\"app\"}) or vector(0)", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "lt", "params": [1]}}]}
+        noDataState: Alerting
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "Prometheus kan /metrics van de app al 5 minuten niet lezen: de app is down of kan Postgres niet lezen."
+        isPaused: false
+      - uid: mm-no-scraper
+        title: "Er zoekt geen scraper meer"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "(max(mm_scrapers_working) == bool 0) * (max(mm_watches_on) > bool 0)", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 5m
+        annotations:
+          summary: "Er staan producten aan, maar geen scraper werkt. Kijk op de Scrapers-pagina."
+        isPaused: false
+      - uid: mm-scraper-failing
+        title: "Een scraper krijgt steeds fouten"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_scrapers{state=\"waiting\"})", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 30m
+        annotations:
+          summary: "Een scraper wacht al een half uur na mislukte zoekopdrachten. De fout staat op de Scrapers-pagina."
+        isPaused: false
+      - uid: mm-alerts-waiting
+        title: "Meldingen blijven liggen"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_alerts_pending_oldest_seconds)", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [900]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 10m
+        annotations:
+          summary: "De oudste melding die verstuurd kan worden wacht al meer dan 15 minuten. Werkt het Telegram-token nog?"
+        isPaused: false
+      - uid: mm-email-waiting
+        title: "E-mail gaat niet weg"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_emails_pending_oldest_seconds)", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [600]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 5m
+        annotations:
+          summary: "De oudste e-mail in de wachtrij wacht al meer dan 10 minuten. Kijk in de logs van de app bij 'email'."
+        isPaused: false
+      # #106: someone was refused, or the codes' three quarters of the budget is
+      # 90% used, so before sign-ups stop. Held-back alert emails don't count.
+      - uid: mm-mail-budget
+        title: "E-mailbudget op"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_mail_budget_refused_day > bool 0) + max((mm_emails_counted_hour >= bool 0.9 * floor(0.75 * mm_mail_budget_hour)) * (mm_mail_budget_hour > bool 0)) + max((mm_emails_counted_day >= bool 0.9 * floor(0.75 * mm_mail_budget_day)) * (mm_mail_budget_day > bool 0))", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        annotations:
+          summary: "Het e-mailbudget is (bijna) op: aanmeldingen, codes of resetlinks worden geweigerd of straks geweigerd. Kijk naar mm_emails_counted_day en mm_mail_budget_refused_day; zijn het echte gebruikers, verhoog dan MAIL_BUDGET_HOUR/DAY met het abonnement van de provider."
+        isPaused: false
+      # #109: someone guesses codes on a large scale; at the brake only
+      # networks with a recent sign-in may still try.
+      - uid: mm-codes-guessed
+        title: "Codes geraden"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_code_wrong_hour >= bool 0.5 * mm_code_wrong_hour_max)", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        annotations:
+          summary: "In het afgelopen uur zijn veel verkeerde codes ingetypt: iemand probeert codes te raden. Bij de grens kunnen alleen netwerken die onlangs inlogden nog codes proberen. Kijk in de logs bij 'code'."
+        isPaused: false
+      # #109: the contact form's day is full for signed-out visitors.
+      - uid: mm-contact-full
+        title: "Contactformulier vol"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_contact_day >= bool mm_contact_day_max)", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        annotations:
+          summary: "Het contactformulier heeft vandaag zijn maximum bereikt; bezoekers die niet ingelogd zijn kunnen tot morgen niets sturen. Veel berichten van onbekenden wijzen op misbruik."
+        isPaused: false
+      - uid: mm-secret-unreadable
+        title: "Een opgeslagen sleutel is onleesbaar"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "min(mm_secret_readable)", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "lt", "params": [1]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 1m
+        annotations:
+          summary: "Een opgeslagen token gaat niet meer open met de sleutel van de server. Plak het opnieuw onder Profiel → Koppelingen."
+        isPaused: false
+      # The release before #32 exports mm_ai_paused without a reason: the
+      # unlabelled series keeps this rule working with it. Over 20 minutes, so
+      # the moment between two 15-minute pauses doesn't restart the hour.
+      - uid: mm-ai-paused
+        title: "AI-scamchecks staan stil"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(max_over_time(mm_ai_paused{reason=\"error\"}[20m]) or max_over_time(mm_ai_paused{reason=\"\"}[20m]))", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 1h
+        annotations:
+          summary: "De AI-scamchecks staan al een uur op pauze. De reden staat op de AI-kaart onder Koppelingen."
+        isPaused: false
+      # The AI's daily budget, OpenAI's own limit and a refused key pause the
+      # checks until midnight (or a new key). These say so at once, once a day:
+      # notice=daily goes to its own route (policies.yaml).
+      - uid: mm-ai-budget
+        title: "AI-dagbudget op"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_ai_paused{reason=\"budget\"})", "instant": true}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "B", "expr": "max(mm_ai_budget_usd{purpose=\"scam\"})", "instant": true}
+          - refId: D
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "D", "expr": "max(mm_ai_calls_today{purpose=\"scam\"})", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {notice: daily}
+        annotations:
+          summary: 'AI-scamcheck: het dagbudget van ${{ reReplaceAll "[.]" "," (printf "%.2f" $values.B.Value) }} is op ({{ printf "%.0f" $values.D.Value }} checks). Tot middernacht krijgen meldingen de score van de regels. Aanpassen: AI_DAILY_BUDGET_USD in .env.'
+        isPaused: false
+      # The AI buyer's own daily budget (#78): its negotiations wait until
+      # midnight; the scam check goes on.
+      - uid: mm-ai-buyer-budget
+        title: "Koper-AI dagbudget op"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_ai_buyer_paused{reason=\"budget\"})", "instant": true}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "B", "expr": "max(mm_ai_budget_usd{purpose=\"buyer\"})", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {notice: daily}
+        annotations:
+          summary: 'AI-koper: het dagbudget van ${{ reReplaceAll "[.]" "," (printf "%.2f" $values.B.Value) }} is op. Onderhandelingen wachten tot middernacht. Aanpassen: AI_BUYER_DAILY_BUDGET_USD in .env.'
+        isPaused: false
+      # The AI buyer's stop for everyone (#83): an admin pulled it on purpose,
+      # so a daily reminder, not a page.
+      - uid: mm-buyer-stopped-all
+        title: "AI-koper staat uit voor iedereen"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_buyer_stopped{scope=\"all\"})", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {notice: daily}
+        annotations:
+          summary: "De AI-koper is gestopt voor iedereen. Weer aanzetten: Gebruikers-pagina, of POST /api/admin/buyer/resume."
+        isPaused: false
+      # A notice about a stop, a cap or a changed max that doesn't reach
+      # Telegram: the user doesn't hear what the buyer did.
+      - uid: mm-buyer-notices-late
+        title: "Koper-meldingen blijven liggen"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_buyer_notices_late)", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 15m
+        annotations:
+          summary: "Meldingen van de AI-koper (stop, limiet, nieuw maximum) liggen al een half uur. Werkt het Telegram-token nog?"
+        isPaused: false
+      # A cap of the AI buyer hit (#83): what is over it waits; once a day.
+      - uid: mm-buyer-cap-hit
+        title: "AI-koper liep tegen een limiet"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "sum(mm_buyer_caps_hit_day)", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {notice: daily}
+        annotations:
+          summary: "De AI-koper liep vandaag tegen een limiet (open onderhandelingen, berichten, biedingen of besteding). Welke: mm_buyer_caps_hit_day. Aanpassen: BUYER_*_CAP in .env, de bestedingslimiet in de koopinstellingen."
+        isPaused: false
+      # A buyer's Marktplaats session blocked or in a challenge (#83): its actions wait.
+      - uid: mm-buyer-session-stopped
+        title: "Marktplaats-sessie van de koper staat stil"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 3600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "sum(mm_buyer_sessions{status=~\"blocked|challenged\"})", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 5m
+        annotations:
+          summary: "Een Marktplaats-sessie van de AI-koper is geblokkeerd of vraagt om een controle. Acties van dat account wachten; opnieuw koppelen op het dashboard."
+        isPaused: false
+      # More than 3 of the buyer's actions failed or ended unsure in an hour (#83).
+      - uid: mm-buyer-actions-failing
+        title: "Acties van de koper mislukken"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 3600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "sum(increase(mm_buyer_actions_total{result=\"failed\"}[1h]))", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [3]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        annotations:
+          summary: "Meer dan 3 acties van de AI-koper mislukten het afgelopen uur (of het is onzeker of ze aankwamen). Kijk in de log van de onderhandelingen."
+        isPaused: false
+      # The web app refused an OAuth client document in the last 10 minutes
+      # because its hourly total was full (#104, #121) and a new app connecting
+      # waited (one served from its stored document isn't counted).
+      - uid: mm-oauth-fetch-total
+        title: "OAuth-koppelingen moeten wachten"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "sum(increase(mm_oauth_client_fetches_refused_total{reason=\"total\"}[10m]))", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        annotations:
+          summary: "De app haalde dit uur al 100 OAuth-clientdocumenten op; een nieuwe koppeling (bijvoorbeeld Claude) moest wachten tot er een vrijkomt. Komt dit vaker voor, verhoog dan clientFetchesTotal (internal/web/oauth_fetches.go)."
+        isPaused: false
+      # The buyer's model spend above 80% of its daily budget (#83).
+      - uid: mm-buyer-budget-80
+        title: "Koper-AI dagbudget bijna op"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 3600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_ai_spent_today_usd{purpose=\"buyer\"}) / max(mm_ai_budget_usd{purpose=\"buyer\"})", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0.8]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {notice: daily}
+        annotations:
+          summary: "De AI-koper heeft meer dan 80% van zijn dagbudget gebruikt. Bij 100% wachten onderhandelingen tot middernacht. Aanpassen: AI_BUYER_DAILY_BUDGET_USD in .env."
+        isPaused: false
+      - uid: mm-ai-spend-limit
+        title: "OpenAI-limiet bereikt"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_ai_paused{reason=\"spend_limit\"})", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {notice: daily}
+        annotations:
+          summary: 'AI-scamcheck: de limiet of het tegoed bij OpenAI is op. Tot middernacht krijgen meldingen de score van de regels. Kijk bij OpenAI onder Limits en Billing.'
+        isPaused: false
+      - uid: mm-ai-bad-key
+        title: "AI-sleutel werkt niet"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "max(mm_ai_paused{reason=\"bad_key\"})", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels: {notice: daily}
+        annotations:
+          summary: 'AI-scamcheck: OpenAI weigert de API-sleutel. Plak een nieuwe onder Profiel → Koppelingen → AI-scamcheck. Tot dan krijgen meldingen de score van de regels.'
+        isPaused: false
+      - uid: mm-mongo
+        title: "De zoekgeschiedenis is onleesbaar"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "min(mm_searches_day)", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "lt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 10m
+        annotations:
+          summary: "De app kan MongoDB al 10 minuten niet lezen: zoekresultaten en de Scrapers-pagina missen gegevens."
+        isPaused: false
+  - orgId: 1
+    name: server
+    folder: Marktplaats Monitor
+    interval: 1m
+    rules:
+      - uid: mm-disk
+        title: "De schijf is bijna vol"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "1 - max(node_filesystem_avail_bytes{mountpoint=\"/\"}) / max(node_filesystem_size_bytes{mountpoint=\"/\"})", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0.8]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 10m
+        annotations:
+          summary: "De schijf van de server is meer dan 80% vol."
+        isPaused: false
+      - uid: mm-memory
+        title: "Het geheugen is bijna op"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {"refId": "A", "expr": "(max(node_memory_MemAvailable_bytes) / max(node_memory_MemTotal_bytes) < bool 0.1) + (max(node_memory_SwapTotal_bytes - node_memory_SwapFree_bytes) > bool 1e9)", "instant": true}
+          - refId: C
+            datasourceUid: __expr__
+            model: {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
+        noDataState: OK
+        execErrState: OK
+        for: 15m
+        annotations:
+          summary: "Minder dan 10% geheugen vrij, of meer dan 1 GB swap in gebruik."
+        isPaused: false

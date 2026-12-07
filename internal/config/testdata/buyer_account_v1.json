@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "first_name": "Sanne",
+  "pickup_times": [
+    {
+      "day": "tue",
+      "from": "18:00",
+      "to": "21:00"
+    },
+    {
+      "day": "sat",
+      "from": "10:00",
+      "to": "16:30"
+    }
+  ],
+  "spend_cap_day_cents": 40000,
+  "spend_cap_week_cents": 100000
+}

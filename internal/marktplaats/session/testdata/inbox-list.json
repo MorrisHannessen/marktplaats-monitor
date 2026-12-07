@@ -1,0 +1,47 @@
+{
+  "source": "synthetic",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "GET",
+    "url": "https://www.marktplaats.nl/messages/api/rpc/conversations.getConversations?input={\"json\":{\"limit\":100,\"offset\":0}}",
+    "headers": {
+      "cookie": "<COOKIE:session>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "vary": "Accept-Encoding, trpc-accept, accept"
+    },
+    "body": {
+      "result": {
+        "data": [
+          {
+            "id": "<CONVERSATION_ID>",
+            "adId": "<LISTING_ID>",
+            "adTitle": "<TITLE>",
+            "sellerId": "<SELLER_ID>",
+            "otherParticipant": {
+              "id": "<SELLER_ID>",
+              "name": "<NAME>"
+            },
+            "unreadMessagesCount": 1,
+            "lastMessage": {
+              "id": "<MESSAGE_ID>",
+              "senderId": "<SELLER_ID>",
+              "receivedDate": "2026-11-18T12:00:00Z",
+              "text": "<TEXT>"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "varies": [
+    "response.body.result.data"
+  ],
+  "assumed": [],
+  "notes": "Shape made up from the official LMS API's ConversationMetadata; the web item was not seen. Replace when recorded on the test listing."
+}

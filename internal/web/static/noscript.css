@@ -1,0 +1,3 @@
+/* Only without JavaScript (shell.html): the page's text for agents, readable for people too, in place of the app. */
+.agents-text { display: block; }
+.shell-loading { display: none; }

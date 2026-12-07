@@ -1,0 +1,44 @@
+{
+  "source": "public-doc",
+  "recorded": "2026-11-17",
+  "request": {
+    "method": "POST",
+    "url": "https://www.marktplaats.nl/identity/v2/api/login",
+    "headers": {
+      "content-type": "application/json",
+      "x-mp-xsrf": "<XSRF_TOKEN>"
+    },
+    "body": {
+      "email": "<EMAIL>",
+      "password": "<PASSWORD>",
+      "rememberMe": true,
+      "threatMetrix": {
+        "domain": "<THREATMETRIX_DOMAIN>",
+        "pageID": 14,
+        "signature": "<TOKEN>",
+        "timestamp": "<TIMESTAMP>",
+        "uuid": "<TOKEN>"
+      }
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "code": "TWO_FACTOR_AUTH_NEEDED",
+      "message": "TWO_FACTOR_AUTH_NEEDED",
+      "verification": {
+        "id": "<VERIFICATION_ID>"
+      }
+    }
+  },
+  "varies": [
+    "response.body.verification.id"
+  ],
+  "assumed": [
+    "response.status"
+  ],
+  "notes": "New device or location: an SMS code is sent and the page goes to /identity/v2/two-factor-auth-setup/challenge?key=<verification.id>. Status assumed."
+}

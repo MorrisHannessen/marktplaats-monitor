@@ -1,0 +1,34 @@
+{
+  "source": "public-doc",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "POST",
+    "url": "https://www.marktplaats.nl/messages/api/p2p-payment/payment-requests/<PAYMENT_REQUEST_ID>/create-payment",
+    "headers": {
+      "accept": "application/json",
+      "content-type": "application/json",
+      "x-mp-xsrf": "<XSRF_TOKEN>",
+      "cookie": "<COOKIE:session>"
+    },
+    "body": {
+      "issuer": "<BANK_BIC>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "paymentLink": "https://<PAYMENT_PROVIDER>/<TOKEN>"
+    }
+  },
+  "varies": [
+    "response.body.paymentLink"
+  ],
+  "assumed": [
+    "request.body",
+    "response.status"
+  ],
+  "notes": "From Berichten's code: the answer's paymentLink is opened to pay in the user's bank. The request body's fields were not seen. Not tried yet."
+}

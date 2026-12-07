@@ -1,0 +1,66 @@
+{
+  "source": "recorded",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "GET",
+    "url": "https://www.marktplaats.nl/messages/api/rpc/payments.getPaymentProperties",
+    "headers": {
+      "cookie": "<COOKIE:session>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "vary": "Accept-Encoding, trpc-accept, accept"
+    },
+    "body": {
+      "result": {
+        "data": {
+          "hasSinglePaymentMethod": true,
+          "paymentMethods": [
+            {
+              "brandCode": "ideal",
+              "name": "iDEAL",
+              "issuers": [
+                {
+                  "id": "ABNANL2A",
+                  "name": "ABN AMRO"
+                },
+                {
+                  "id": "INGBNL2A",
+                  "name": "ING"
+                },
+                {
+                  "id": "KNABNL2H",
+                  "name": "Knab"
+                },
+                {
+                  "id": "RABONL2U",
+                  "name": "Rabobank"
+                },
+                {
+                  "id": "SNSBNL2A",
+                  "name": "SNS"
+                }
+              ]
+            }
+          ],
+          "paymentProperties": {
+            "businessBankVerificationCost": 1,
+            "escrowPercentage": 5,
+            "maxPaymentAmount": 250000,
+            "personalBankVerificationCost": 1,
+            "serviceCost": 40
+          }
+        }
+      }
+    }
+  },
+  "varies": [],
+  "assumed": [
+    "response.body.result.data.paymentMethods[].issuers"
+  ],
+  "notes": "14 banks in the real answer; 5 kept, and their names filled in by hand. The amounts look like cents and escrowPercentage like Kopersbescherming; both are read from the field names, not measured."
+}

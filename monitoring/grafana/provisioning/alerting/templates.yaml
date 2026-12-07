@@ -1,0 +1,13 @@
+# The Dutch text of every alert. ExternalURL is Grafana's own address
+# (GF_SERVER_ROOT_URL).
+apiVersion: 1
+templates:
+  - orgId: 1
+    name: mm
+    template: |
+      {{ define "mm.title" }}{{ if eq .Status "firing" }}PROBLEEM{{ else }}OPGELOST{{ end }} · {{ .CommonLabels.alertname }}{{ end }}
+      {{ define "mm.message" }}{{ template "mm.title" . }}
+      {{ range .Alerts }}{{ if .Annotations.summary }}
+      {{ .Annotations.summary }}{{ end }}{{ end }}
+      {{ if eq .Status "firing" }}
+      {{ .ExternalURL }}/alerting/list{{ end }}{{ end }}

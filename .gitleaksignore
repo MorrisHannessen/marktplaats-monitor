@@ -1,0 +1,6 @@
+# Findings gitleaks may skip, one fingerprint each (commit:file:rule:line), so
+# the same text anywhere else is still reported. Empty: the test files with
+# made-up keys are allowed by path in .gitleaks.toml, and a fake key in new
+# code ends its line with `// gitleaks:allow`
+# (docs/DEVELOPMENT.md#security-checks). A real secret is never listed here:
+# rotate it, then remove it from history.

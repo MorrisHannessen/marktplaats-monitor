@@ -1,0 +1,10 @@
+.git
+.env
+data
+bin
+*.exe
+*.test
+coverage.out
+docs
+**/node_modules
+internal/web/static/app.js

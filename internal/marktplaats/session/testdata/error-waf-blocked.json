@@ -1,0 +1,23 @@
+{
+  "source": "synthetic",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "GET",
+    "url": "https://www.marktplaats.nl/v/api/bids/<LISTING_ID>",
+    "headers": {
+      "x-mp-xsrf": "<XSRF_TOKEN>",
+      "cookie": "<COOKIE:session>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "body": "<HTML>"
+  },
+  "varies": [],
+  "assumed": [],
+  "notes": "Made up from AWS WAF's default block answer. Never seen here."
+}

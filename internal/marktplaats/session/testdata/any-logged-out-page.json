@@ -1,0 +1,22 @@
+{
+  "source": "recorded",
+  "recorded": "2026-11-17",
+  "request": {
+    "method": "GET",
+    "url": "https://www.marktplaats.nl/messages",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 302,
+    "headers": {
+      "location": "/identity/v2/login?target=%2Fmessages"
+    },
+    "body": null
+  },
+  "varies": [],
+  "assumed": [
+    "response.status"
+  ],
+  "notes": "A page that needs a session redirects to the login page. The redirect was seen in the browser; the status code is assumed."
+}

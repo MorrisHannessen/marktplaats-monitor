@@ -1,0 +1,219 @@
+# The monitoring on the server (#28, docs/MONITORING.md): Prometheus for the
+# metrics, Loki for the logs, Alloy to collect both, Grafana for the dashboards
+# and the alerts, and cloudflared, which is the only way into Grafana:
+# https://grafana.<APP_DOMAIN> behind Cloudflare Access.
+#
+# A Compose project of its own, so a monitoring problem never fails an app
+# deploy. Start it from the repository root, with the app's .env:
+#
+#   docker compose -p mm-monitoring --project-directory monitoring \
+#     -f monitoring/compose.yaml --env-file .env up -d
+#
+# It reads the app's /metrics over the app's `mm-metrics` network
+# (compose.prod.yaml), so the app's stack has to run first.
+name: mm-monitoring
+
+x-hardened: &hardened
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  # To the host's journal, like the app's containers (compose.prod.yaml, #170):
+  # Alloy reads them there.
+  logging:
+    driver: journald
+    options:
+      tag: "{{.Name}}"
+      labels: com.docker.compose.project,com.docker.compose.service
+
+services:
+  prometheus:
+    <<: *hardened
+    image: prom/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # A month, and never more than 2 GB of disk.
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=2GB
+      # Alloy pushes the host's metrics here.
+      - --web.enable-remote-write-receiver
+    read_only: true
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    networks:
+      - collect
+      - metrics
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  loki:
+    <<: *hardened
+    image: grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    read_only: true
+    volumes:
+      - ./loki:/etc/loki:ro
+      - loki-data:/loki
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    # No health check: the image has no shell or HTTP client to run one with.
+    networks:
+      - collect
+
+  alloy:
+    <<: *hardened
+    image: grafana/alloy:v1.21.3@sha256:8ab871206bd2d8f89277f53abffee5f452a293980788d52f85fa183a87a505a4
+    command:
+      - run
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy/data
+      # Alloy sends anonymous usage data to Grafana Labs unless told not to.
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    read_only: true
+    # The image's alloy user, plus the host's systemd-journal group (999 on
+    # Debian; check with `getent group systemd-journal`) to read the journal.
+    # Not root: it sees the host's / for the disk's size, and as alloy it can't
+    # read anything there that isn't readable for everyone.
+    user: "473:473"
+    group_add:
+      - "${JOURNAL_GID:-999}"
+    # The host's processes and mounts, for its disk and memory.
+    pid: host
+    volumes:
+      - ./alloy:/etc/alloy:ro
+      # The image's own data directory, so the volume belongs to alloy.
+      - alloy-data:/var/lib/alloy
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro,rslave
+      - /run/udev/data:/run/udev/data:ro
+      # The host's journal: sshd, the system's services and every container's logs.
+      - /var/log/journal:/var/log/journal:ro
+      - /run/log/journal:/run/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    networks:
+      - collect
+    depends_on:
+      - prometheus
+      - loki
+
+  grafana:
+    <<: *hardened
+    image: grafana/grafana:13.2.6@sha256:b21409d7951ddcfd63a4b49083e4ef2cc35bc1437d071813bf82bfb238b00bca
+    read_only: true
+    environment:
+      GF_SERVER_DOMAIN: grafana.${APP_DOMAIN:?set APP_DOMAIN in .env}
+      GF_SERVER_ROOT_URL: https://grafana.${APP_DOMAIN}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # The bundled plugins only. Grafana otherwise "updates" them in the
+      # background from grafana.com, which fails on the read-only filesystem
+      # and leaves the Prometheus data source unregistered.
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      # Only for the way in without Cloudflare: an SSH tunnel to port 3000 on
+      # the server's loopback (docs/MONITORING.md). Through Cloudflare, Access
+      # signs everyone in, below.
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env (openssl rand -base64 24)}
+      # Cloudflare Access signs every request it lets through. Grafana checks
+      # that signature against the team's keys and this application's audience
+      # tag, and signs the person in by their email. Access only lets in the
+      # addresses on its list, so whoever arrives is an admin.
+      GF_AUTH_JWT_ENABLED: "true"
+      GF_AUTH_JWT_HEADER_NAME: Cf-Access-Jwt-Assertion
+      GF_AUTH_JWT_EMAIL_CLAIM: email
+      GF_AUTH_JWT_USERNAME_CLAIM: email
+      GF_AUTH_JWT_JWK_SET_URL: https://${CF_ACCESS_TEAM:?set CF_ACCESS_TEAM in .env}.cloudflareaccess.com/cdn-cgi/access/certs
+      GF_AUTH_JWT_EXPECT_CLAIMS: '{"aud": ["${CF_ACCESS_AUD:?set CF_ACCESS_AUD in .env}"], "iss": "https://${CF_ACCESS_TEAM}.cloudflareaccess.com"}'
+      GF_AUTH_JWT_AUTO_SIGN_UP: "true"
+      GF_AUTH_JWT_ROLE_ATTRIBUTE_PATH: "'Admin'"
+      GF_AUTH_JWT_ROLE_ATTRIBUTE_STRICT: "true"
+      # Email for the alerts, through the app's own provider.
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST in .env}:${SMTP_PORT:-587}
+      GF_SMTP_USER: ${SMTP_USERNAME:-}
+      GF_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      # A plain address: Grafana refuses the app's "Name <address>" MAIL_FROM
+      # and restarts in a loop.
+      GF_SMTP_FROM_ADDRESS: ${MONITORING_MAIL_FROM:?set MONITORING_MAIL_FROM in .env to a plain address, like noreply@example.com (no name, no <>)}
+      GF_SMTP_FROM_NAME: Marktplaats Monitor beheer
+      GF_SMTP_STARTTLS_POLICY: MandatoryStartTLS
+      # Read by provisioning/alerting/contact-points.yaml.
+      ALERTS_TELEGRAM_BOT_TOKEN: ${ALERTS_TELEGRAM_BOT_TOKEN:?set ALERTS_TELEGRAM_BOT_TOKEN in .env}
+      ALERTS_TELEGRAM_CHAT_ID: ${ALERTS_TELEGRAM_CHAT_ID:?set ALERTS_TELEGRAM_CHAT_ID in .env}
+      ALERTS_EMAIL: ${ALERTS_EMAIL:?set ALERTS_EMAIL in .env}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana-dashboards:ro
+      - grafana-data:/var/lib/grafana
+    tmpfs:
+      - /tmp:size=64m,nosuid
+    ports:
+      # Loopback only: the SSH tunnel's way in.
+      - "127.0.0.1:3000:3000"
+    # collect for Prometheus and Loki; egress for the tunnel, Telegram, email
+    # and Cloudflare's keys.
+    networks:
+      - collect
+      - egress
+    depends_on:
+      - prometheus
+      - loki
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  # The tunnel to Cloudflare: it connects out, so Grafana needs no open port,
+  # and nobody reaches it without passing Cloudflare Access first.
+  cloudflared:
+    <<: *hardened
+    image: cloudflare/cloudflared:2026.10.7@sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba
+    command: ["tunnel", "--no-autoupdate", "run"]
+    read_only: true
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    # Only Grafana is here: even a second hostname added to the tunnel in
+    # Cloudflare's dashboard can't reach Prometheus or Loki, which have no
+    # sign-in.
+    networks:
+      - egress
+    depends_on:
+      - grafana
+
+networks:
+  # Prometheus, Loki, Alloy and Grafana, with no way out of the server: what
+  # Alloy collects (and can read through the Docker proxy) stays here.
+  collect:
+    internal: true
+  # Grafana and cloudflared, with a way out.
+  egress:
+  # The app's /metrics (compose.prod.yaml).
+  metrics:
+    name: mm-metrics
+    external: true
+
+volumes:
+  prometheus-data:
+  loki-data:
+  alloy-data:
+  grafana-data:

@@ -1,0 +1,113 @@
+# Caddy in front of the app on the server (compose.prod.yaml, the public
+# profile): HTTPS with a Let's Encrypt certificate, the redirects, HSTS and the
+# access log (#25, #27). Check a change with:
+#
+#   docker run --rm -e APP_DOMAIN=example.test -v "$PWD/caddy:/etc/caddy:ro" \
+#     caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+#
+# A running Caddy doesn't see a changed file until `caddy reload --config
+# /etc/caddy/Caddyfile --adapter caddyfile` in its container.
+{
+	# Only Let's Encrypt, as the domain's CAA record says. Caddy's fallback to
+	# ZeroSSL could never pass that record, and Caddy renews a month early, so a
+	# short Let's Encrypt outage doesn't matter.
+	acme_ca https://acme-v02.api.letsencrypt.org/directory
+
+	# Caddy's own log (stderr, so Docker's log) has a line for every request
+	# that failed, such as a 502 while the app is down, with its headers and
+	# query string. The same filter as the access log below.
+	log default {
+		format filter {
+			request>headers>X-Csrf-Token delete
+			request>headers>X-Telegram-Bot-Api-Secret-Token delete
+			request>uri query {
+				delete code
+				delete state
+			}
+		}
+	}
+}
+
+# www only redirects; the app lives on the bare domain.
+www.{$APP_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	redir https://{$APP_DOMAIN}{uri} permanent
+}
+
+{$APP_DOMAIN} {
+	header {
+		# One year (#171), here and for www above; it started at one day
+		# for the first week after launch. The domain is the app's own and
+		# nothing under it serves plain HTTP, so subdomains are included. No
+		# preload.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+		-Via
+	}
+
+	# JSON lines in the caddy-logs volume: a new file every day, deleted 13 days
+	# after it rolls, so no line is older than 14 days (#25). Caddy already
+	# writes REDACTED for Cookie, Set-Cookie and Authorization; the filter also
+	# leaves out the CSRF token, the OAuth code and state in query strings, and
+	# Telegram's webhook secret, for when alerts use a webhook (#30).
+	log {
+		output file /var/log/caddy/access.log {
+			mode 0640
+			roll_interval 24h
+			roll_keep_for 312h
+			roll_keep 20
+		}
+		format filter {
+			request>headers>X-Csrf-Token delete
+			request>headers>X-Telegram-Bot-Api-Secret-Token delete
+			resp_headers>X-Csrf-Token delete
+			request>uri query {
+				delete code
+				delete state
+			}
+		}
+	}
+
+	encode zstd gzip
+
+	# Before the launch, only the addresses in APP_ALLOW_IPS (the server's .env:
+	# addresses and CIDR ranges, IPv4 and IPv6, separated by spaces) reach the
+	# app. Everyone else gets a 403 that shows their own address, so the owner
+	# sees which one to add. Without the setting, compose.prod.yaml passes
+	# 0.0.0.0/0 ::/0, which is everyone. The default here is for running this
+	# file without Compose, and only covers a variable that isn't set: a set but
+	# empty one is an empty list, and nobody gets in.
+	#
+	# remote_ip is the address the connection comes from. Nothing sits in front
+	# of Caddy, so X-Forwarded-For is whatever the visitor typed.
+	#
+	# /healthz stays open: a deploy script can ask for it through Caddy from the
+	# server itself (that arrives from the Docker gateway), and so can an
+	# uptime monitor. It says only {"status":"ok"}. The expression is
+	# the exact path: `path /healthz` also matches /HEALTHZ and
+	# /api/watches/..%2f..%2fhealthz, which the app answers as other routes.
+	#
+	# Let's Encrypt needs no place on the list: Caddy answers its challenges
+	# before these routes (HTTP-01) or in the TLS handshake (TLS-ALPN-01). The
+	# www block above and port 80 stay open too; they only redirect.
+	@outside {
+		not remote_ip {$APP_ALLOW_IPS:0.0.0.0/0 ::/0}
+		expression `{http.request.uri.path} != "/healthz"`
+	}
+	respond @outside "Deze site is nog niet open voor iedereen. Je IP-adres is {remote_host}." 403
+
+	# Caddy sets X-Forwarded-For and X-Forwarded-Proto, which the app trusts
+	# only from Caddy's fixed address (APP_TRUSTED_PROXIES). While the app
+	# restarts, requests wait up to 15 seconds for it instead of failing.
+	reverse_proxy app:8080 {
+		health_uri /healthz
+		# The app refuses a Host it doesn't know, and the check would otherwise
+		# send app:8080: the app would count as down, and every request get 503.
+		health_headers {
+			Host localhost
+		}
+		health_interval 5s
+		lb_try_duration 15s
+		lb_try_interval 250ms
+	}
+}

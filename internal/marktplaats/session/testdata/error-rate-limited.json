@@ -1,0 +1,23 @@
+{
+  "source": "synthetic",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "GET",
+    "url": "https://www.marktplaats.nl/messages/api/rpc/conversations.getConversations?input={\"json\":{\"limit\":100,\"offset\":0}}",
+    "headers": {
+      "cookie": "<COOKIE:session>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "content-type": "text/plain; charset=utf-8",
+      "retry-after": "60"
+    },
+    "body": "Too Many Requests"
+  },
+  "varies": [],
+  "assumed": [],
+  "notes": "Made up: no rate limit was seen."
+}

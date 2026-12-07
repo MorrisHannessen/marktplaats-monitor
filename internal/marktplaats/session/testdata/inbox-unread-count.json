@@ -1,0 +1,27 @@
+{
+  "source": "recorded",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "GET",
+    "url": "https://www.marktplaats.nl/header/messages/message-count",
+    "headers": {
+      "cookie": "<COOKIE:session>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "private, max-age=10"
+    },
+    "body": {
+      "unreadMessagesCount": 0
+    }
+  },
+  "varies": [
+    "response.body.unreadMessagesCount"
+  ],
+  "assumed": [],
+  "notes": "The badge in the header."
+}

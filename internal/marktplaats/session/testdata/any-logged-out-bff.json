@@ -1,0 +1,28 @@
+{
+  "source": "recorded",
+  "recorded": "2026-11-17",
+  "request": {
+    "method": "GET",
+    "url": "https://www.marktplaats.nl/v/api/bids/<LISTING_ID>",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-cache": "Error from cloudfront"
+    },
+    "body": {
+      "code": "NO_ACCESS_TOKEN",
+      "details": {
+        "code": "NO_ACCESS_TOKEN",
+        "message": "A bearer token is required via the Authorization header"
+      },
+      "message": "A bearer token is required via the Authorization header"
+    }
+  },
+  "varies": [],
+  "assumed": [],
+  "notes": "Every /v/api call without a session. Also without the aws-waf-token cookie and without x-mp-xsrf."
+}

@@ -1,0 +1,38 @@
+{
+  "source": "public-doc",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "POST",
+    "url": "https://www.marktplaats.nl/messages/api/conversations/<CONVERSATION_ID>/message",
+    "headers": {
+      "accept": "application/json",
+      "content-type": "application/json",
+      "x-mp-xsrf": "<XSRF_TOKEN>",
+      "cookie": "<COOKIE:session>"
+    },
+    "body": {
+      "text": "<TEXT>",
+      "checkRudeLanguage": true,
+      "attachment": null,
+      "actions": null
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "id": "<MESSAGE_ID>",
+      "paymentRequestId": null,
+      "paymentProposalId": null
+    }
+  },
+  "varies": [
+    "response.body.id"
+  ],
+  "assumed": [
+    "response.status"
+  ],
+  "notes": "From Berichten's code. Not tried yet; the status is assumed."
+}

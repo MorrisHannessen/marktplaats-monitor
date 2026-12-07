@@ -1,0 +1,101 @@
+{
+  "notes": "Sequences the fake server of #84 plays, by fixture name. Steps that depend on the seller are marked.",
+  "flows": [
+    {
+      "name": "logged-out",
+      "steps": [
+        "any-logged-out-bff",
+        "any-logged-out-messages",
+        "any-logged-out-page"
+      ]
+    },
+    {
+      "name": "login-new-device",
+      "steps": [
+        "login-two-factor-needed",
+        "login-ok",
+        "identity-user"
+      ]
+    },
+    {
+      "name": "login-refused",
+      "steps": [
+        "login-wrong-password",
+        "login-verification-blocked",
+        "login-user-blocked"
+      ]
+    },
+    {
+      "name": "first-contact",
+      "steps": [
+        "inbox-list-empty",
+        "chat-start",
+        "inbox-list",
+        "seller:reply",
+        "inbox-unread-count",
+        "chat-messages",
+        "chat-send"
+      ]
+    },
+    {
+      "name": "rude-language",
+      "steps": [
+        "chat-send-rude-language"
+      ]
+    },
+    {
+      "name": "open-chat",
+      "steps": [
+        "chat-messages",
+        "chat-mark-read"
+      ]
+    },
+    {
+      "name": "block-chat",
+      "steps": [
+        "chat-block"
+      ]
+    },
+    {
+      "name": "bid",
+      "steps": [
+        "bids-list-other",
+        "bid-place",
+        "bids-list",
+        "bid-delete",
+        "bids-list-other"
+      ]
+    },
+    {
+      "name": "bid-too-low",
+      "steps": [
+        "bids-list-empty",
+        "bid-place-failed"
+      ]
+    },
+    {
+      "name": "pay-after-proposal",
+      "steps": [
+        "seller:payment-proposal",
+        "chat-messages-payment-request",
+        "payments-properties",
+        "payment-create-link"
+      ]
+    },
+    {
+      "name": "direct-kopen",
+      "steps": [
+        "payments-properties",
+        "buy-it-now-payment"
+      ]
+    },
+    {
+      "name": "detection",
+      "steps": [
+        "error-rate-limited",
+        "error-waf-challenge",
+        "error-waf-blocked"
+      ]
+    }
+  ]
+}

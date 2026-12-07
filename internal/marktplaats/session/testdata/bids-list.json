@@ -1,0 +1,51 @@
+{
+  "source": "public-doc",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "GET",
+    "url": "https://www.marktplaats.nl/v/api/bids/<LISTING_ID>",
+    "headers": {
+      "x-mp-xsrf": "<XSRF_TOKEN>",
+      "cookie": "<COOKIE:session>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "bids": [
+        {
+          "id": "<BID_ID>",
+          "value": 2500,
+          "date": "2026-11-18T12:00:00Z",
+          "user": {
+            "id": "<USER_ID>",
+            "nickname": "<NAME>"
+          }
+        },
+        {
+          "id": "<OTHER_BID_ID>",
+          "value": 2200,
+          "date": "2026-11-18T11:00:00Z",
+          "user": {
+            "id": "<OTHER_USER_ID>",
+            "nickname": "<NAME>"
+          }
+        }
+      ],
+      "currentMinimumBid": 2600
+    }
+  },
+  "varies": [
+    "response.body.bids",
+    "response.body.currentMinimumBid"
+  ],
+  "assumed": [
+    "response.body.bids",
+    "response.body.currentMinimumBid"
+  ],
+  "notes": "Bid fields from the listing page's code (id, value, date, user.id, user.nickname). The own bid is the one whose user.id is the account's ID. That currentMinimumBid rises above the highest bid is a guess."
+}

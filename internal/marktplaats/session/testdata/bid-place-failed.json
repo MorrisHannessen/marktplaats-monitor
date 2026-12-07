@@ -1,0 +1,31 @@
+{
+  "source": "synthetic",
+  "recorded": "2026-11-17",
+  "request": {
+    "method": "POST",
+    "url": "https://www.marktplaats.nl/v/api/place-bid",
+    "headers": {
+      "content-type": "application/json",
+      "x-mp-xsrf": "<XSRF_TOKEN>",
+      "cookie": "<COOKIE:session>"
+    },
+    "body": {
+      "itemId": "<LISTING_ID>",
+      "bidAmountCents": 100,
+      "message": "",
+      "phoneNumber": ""
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "success": false
+    }
+  },
+  "varies": [],
+  "assumed": [],
+  "notes": "The page shows a general error for any answer without success:true. The real error body was not seen."
+}

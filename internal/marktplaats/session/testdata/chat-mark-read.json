@@ -1,0 +1,36 @@
+{
+  "source": "public-doc",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "POST",
+    "url": "https://www.marktplaats.nl/messages/api/rpc/conversations.markAsRead",
+    "headers": {
+      "content-type": "application/json",
+      "x-mp-xsrf": "<XSRF_TOKEN>",
+      "cookie": "<COOKIE:session>"
+    },
+    "body": {
+      "json": {
+        "conversationId": "<CONVERSATION_ID>"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "vary": "Accept-Encoding, trpc-accept, accept"
+    },
+    "body": {
+      "result": {
+        "data": null
+      }
+    }
+  },
+  "varies": [],
+  "assumed": [
+    "response.status",
+    "response.body"
+  ],
+  "notes": "The site calls this when a chat is opened. The answer body is assumed. A reading client must not call it."
+}

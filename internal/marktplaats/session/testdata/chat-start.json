@@ -1,0 +1,34 @@
+{
+  "source": "public-doc",
+  "recorded": "2026-11-17",
+  "request": {
+    "method": "POST",
+    "url": "https://www.marktplaats.nl/v/api/asq",
+    "headers": {
+      "content-type": "application/json",
+      "x-mp-xsrf": "<XSRF_TOKEN>",
+      "cookie": "<COOKIE:session>"
+    },
+    "body": {
+      "itemId": "<LISTING_ID>",
+      "message": "<TEXT>",
+      "offerAmount": null,
+      "buyerName": "<NAME>",
+      "buyerPhoneNumber": "<PHONE>",
+      "location": null
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {}
+  },
+  "varies": [],
+  "assumed": [
+    "response.status",
+    "response.body"
+  ],
+  "notes": "The first message to a seller. Request from the listing page's code; the page ignores the answer, which was not seen. Not tried yet."
+}

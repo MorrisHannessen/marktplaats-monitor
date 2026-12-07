@@ -1,0 +1,8 @@
+# Known vulnerabilities in the frontend's packages that CI accepts for now
+# (#94, docs/DEVELOPMENT.md#security-checks). Each needs a reason and an end
+# date: after ignoreUntil the finding fails CI again. For example:
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# ignoreUntil = 2027-01-31T00:00:00Z
+# reason = "Only in the build tool, never in the page; fixed upstream in 1.2.3, not yet released."

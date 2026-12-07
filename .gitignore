@@ -1,0 +1,15 @@
+.env
+data/
+bin/
+*.exe
+*.test
+coverage.out
+.DS_Store
+frontend/node_modules/
+internal/web/static/app.js
+# Scratch files from agents and local tools; CI fails when any are committed.
+output/
+
+# Private keys never belong in the repository.
+key.pem
+key.hex

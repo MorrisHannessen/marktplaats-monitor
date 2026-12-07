@@ -1,0 +1,168 @@
+# Production: run a published image instead of building on the server.
+#
+#   IMAGE=<user>/marktplaats-monitor@sha256:... \
+#     docker compose -f compose.yaml -f compose.prod.yaml up -d --no-build --wait
+#
+# IMAGE is any image built from the Dockerfile: one you pushed to a registry,
+# or one built on the server itself (docker build -t marktplaats-monitor .).
+# The image workflow (.github/workflows/image.yml) starts the stack the same
+# way with the image it just built.
+
+# The containers log to the host's journal, not to files of Docker's own
+# (#170). Alloy reads the journal already, so it needs no Docker API, which
+# would also show it every container's environment. The tag and the Compose
+# labels are the journal's CONTAINER_TAG, COM_DOCKER_COMPOSE_PROJECT and
+# COM_DOCKER_COMPOSE_SERVICE; the journal's own limits (set them in
+# journald.conf, for example SystemMaxUse=2G and MaxRetentionSec=14day) replace
+# max-size and max-file. A different driver drops the json-file options of
+# compose.yaml.
+x-journald: &journald
+  driver: journald
+  options:
+    tag: "{{.Name}}"
+    labels: com.docker.compose.project,com.docker.compose.service
+services:
+  migrate:
+    image: ${IMAGE:?set IMAGE to the image to run, e.g. user/marktplaats-monitor@sha256:...}
+    build: !reset null
+    logging: *journald
+
+  app:
+    image: ${IMAGE:?set IMAGE to the image to run, e.g. user/marktplaats-monitor@sha256:...}
+    build: !reset null
+    logging: *journald
+    environment:
+      # Behind Caddy (below): the domain it serves, and its fixed addresses, the
+      # only ones whose X-Forwarded-For and X-Forwarded-Proto the app believes.
+      # .env can still set either one itself.
+      APP_HOSTS: ${APP_HOSTS:-${APP_DOMAIN:-}}
+      APP_TRUSTED_PROXIES: ${APP_TRUSTED_PROXIES:-172.31.240.10,fd31:240::10}
+      # /metrics only on the metrics network's address (#115): the alias below
+      # resolves there alone, and the app listens on its own address of it.
+      METRICS_ADDR: app-metrics:9101
+    # Caddy reaches the app on edge (below); the databases stay on default,
+    # which also keeps the app's own traffic out (Telegram, email). The
+    # monitoring's Prometheus reads /metrics on metrics.
+    networks:
+      default:
+        gw_priority: 1
+      edge:
+      metrics:
+        # The name /metrics listens on (METRICS_ADDR, above): only this
+        # network's address, not default's or edge's (#115).
+        aliases: [app-metrics]
+  scraper:
+    image: ${IMAGE:?set IMAGE to the image to run, e.g. user/marktplaats-monitor@sha256:...}
+    build: !reset null
+    logging: *journald
+  scraper-2:
+    image: ${IMAGE:?set IMAGE to the image to run, e.g. user/marktplaats-monitor@sha256:...}
+    build: !reset null
+    logging: *journald
+  scraper-3:
+    image: ${IMAGE:?set IMAGE to the image to run, e.g. user/marktplaats-monitor@sha256:...}
+    build: !reset null
+    logging: *journald
+  buyer:
+    image: ${IMAGE:?set IMAGE to the image to run, e.g. user/marktplaats-monitor@sha256:...}
+    build: !reset null
+    logging: *journald
+  db-users:
+    logging: *journald
+  postgres:
+    logging: *journald
+  mongo:
+    logging: *journald
+
+  # HTTPS on ports 80 and 443 for APP_DOMAIN (caddy/Caddyfile, #25 and #27).
+  # Only on a server, with COMPOSE_PROFILES=public in its .env: the image
+  # workflow starts this file too, and must never ask Let's Encrypt for a
+  # certificate.
+  caddy:
+    # By digest too: this container holds the TLS key and the ACME account.
+    image: caddy:2.11.9-alpine@sha256:0bbb055bda6793c999bde78b1b5ce3e89f829fb031af2cf50056ea1246559fee
+    profiles: [public]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-}
+      # Before the launch: the only addresses that reach the site (the @outside
+      # matcher in caddy/Caddyfile). Without the line in .env, or with nothing
+      # after the =, it is everyone. The default is here and not only in the
+      # Caddyfile, because Caddy's own default doesn't replace an empty value:
+      # it would read an empty list and refuse every visitor.
+      APP_ALLOW_IPS: "${APP_ALLOW_IPS:-0.0.0.0/0 ::/0}"
+    volumes:
+      # The directory, not the file: a bind-mounted file keeps the old copy
+      # once git checkout replaces it, so `caddy reload` would read that.
+      - ./caddy:/etc/caddy:ro
+      # The certificates and the ACME account. Keep this volume: Let's Encrypt
+      # issues at most 5 certificates a week for the same names (#27).
+      - caddy-data:/data
+      - caddy-config:/config
+      # The access log, kept for 14 days (#25).
+      - caddy-logs:/var/log/caddy
+    # Only on edge: Caddy can reach the app, never the databases.
+    networks:
+      edge:
+        # Fixed, so the app can trust exactly this address (APP_TRUSTED_PROXIES).
+        ipv4_address: 172.31.240.10
+        ipv6_address: fd31:240::10
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Caddy runs as root in its image, and binds ports 80 and 443.
+    cap_add:
+      - NET_BIND_SERVICE
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    # The admin API only listens inside the container.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    stop_grace_period: 20s
+    logging: *journald
+
+# Between Caddy and the app, with fixed subnets for Caddy's fixed addresses.
+# A network of its own, so the databases' default network never changes: when
+# Compose recreates a network, it reconnects running containers without their
+# service names, and the app could no longer find postgres. IPv6 too, so a
+# visitor's IPv6 address reaches Caddy as it is: without it, Docker forwards
+# IPv6 connections to the IPv4 container through its proxy, and Caddy sees the
+# gateway instead. Docker gives other containers addresses from ip_range only,
+# so none of them can take Caddy's while it is stopped, and be trusted in its
+# place.
+networks:
+  # The monitoring stack (monitoring/compose.yaml) joins this by its fixed name
+  # to read the app's /metrics on port 9101, which listens on this network's
+  # address only. Nothing else is on it, and it has no way out.
+  metrics:
+    name: mm-metrics
+    internal: true
+  edge:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 172.31.240.0/24
+          ip_range: 172.31.240.128/25
+          gateway: 172.31.240.1
+        - subnet: fd31:240::/64
+          ip_range: fd31:240::8000/113
+          gateway: fd31:240::1
+
+volumes:
+  caddy-data:
+  caddy-config:
+  caddy-logs:

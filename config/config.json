@@ -1,0 +1,41 @@
+{
+  "search": {
+    "discovery": "deals",
+    "query": "ps5",
+    "include_reserved": true,
+    "parent_category_id": null,
+    "category_id": null,
+    "postcode": "",
+    "distance_meters": null,
+    "min_price_eur": null,
+    "max_price_eur": null,
+    "sort_by": "SORT_INDEX",
+    "sort_order": "DECREASING",
+    "limit": 50,
+    "offset": 0,
+    "attribute_ids": [],
+    "attribute_keys": [],
+    "attribute_ranges": [],
+    "offered_since": "",
+    "extra_params": {}
+  },
+  "monitor": {
+    "enabled": false,
+    "interval_seconds": 300,
+    "notify_existing_on_first_run": false,
+    "seller_checks": true
+  },
+  "notifications": {
+    "enabled": false,
+    "min_price_eur": null,
+    "max_price_eur": null,
+    "allowed_price_types": ["FIXED"],
+    "include_keywords": [],
+    "exclude_keywords": [],
+    "exclude_reserved": true,
+    "exclude_promoted": false,
+    "notify_on_price_drop": false,
+    "min_price_drop_eur": 5.00,
+    "max_alert_age_minutes": 60
+  }
+}

@@ -1,0 +1,44 @@
+# Where the alerts go: the private Telegram group "MM beheer" through a bot of
+# its own (not the app's bot, so alerts still arrive when the app or its bot is
+# the problem), and email. The values come from the server's .env through
+# monitoring/compose.yaml.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: MM beheer
+    receivers:
+      - uid: mm-telegram
+        type: telegram
+        settings:
+          bottoken: ${ALERTS_TELEGRAM_BOT_TOKEN}
+          chatid: "${ALERTS_TELEGRAM_CHAT_ID}"
+          message: '{{ template "mm.message" . }}'
+          disable_web_page_preview: true
+      - uid: mm-email
+        type: email
+        settings:
+          addresses: ${ALERTS_EMAIL}
+          singleEmail: true
+          subject: '{{ template "mm.title" . }}'
+          message: '{{ template "mm.message" . }}'
+  # The same group and address for notices (policies.yaml), without the
+  # "OPGELOST" message: a budget pause ends by itself at midnight.
+  - orgId: 1
+    name: MM beheer (melding)
+    receivers:
+      - uid: mm-telegram-notice
+        type: telegram
+        disableResolveMessage: true
+        settings:
+          bottoken: ${ALERTS_TELEGRAM_BOT_TOKEN}
+          chatid: "${ALERTS_TELEGRAM_CHAT_ID}"
+          message: '{{ template "mm.message" . }}'
+          disable_web_page_preview: true
+      - uid: mm-email-notice
+        type: email
+        disableResolveMessage: true
+        settings:
+          addresses: ${ALERTS_EMAIL}
+          singleEmail: true
+          subject: '{{ template "mm.title" . }}'
+          message: '{{ template "mm.message" . }}'

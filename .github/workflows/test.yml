@@ -1,0 +1,220 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run for the previous one. Runs on
+# main always finish.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Every job runs on GitHub's own runners and needs no secrets or repository
+# variables, so it works the same on a fork.
+jobs:
+  # Needs no databases or frontend build, so it reports in about a minute.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The secrets scan reads the pushed commits.
+          fetch-depth: 0
+
+      # Secrets in what was pushed (#94), merge commits' own changes included
+      # (remerge: what a conflict resolution added): a pull request's commits, a push's
+      # new commits, or all of HEAD's history when the push has no earlier
+      # commit to start from (a new branch, a force-push, a run started by
+      # hand). Fake keys in tests: see docs/DEVELOPMENT.md#security-checks.
+      - name: No secrets in the pushed commits
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          range=HEAD
+          if [ "$EVENT" = pull_request ]; then
+            range="$BASE..$HEAD"
+          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE..$GITHUB_SHA"
+          fi
+          echo "Scanning $range"
+          docker run --rm -v "$PWD:/repo:ro" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git --no-banner --redact --exit-code 1 --log-opts="--diff-merges=remerge $range" /repo
+
+      # Every accepted vulnerability has a reason and an end date (#94).
+      - name: Accepted findings have a reason and an end date
+        run: python3 .github/scripts/check-exceptions.py
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Go code is formatted
+        run: |
+          unformatted="$(gofmt -l cmd internal)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::Not formatted with gofmt. Run: gofmt -w cmd internal"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go.mod and go.sum are tidy
+        run: go mod tidy -diff
+
+      # Also finds unused code. staticcheck.conf lists the checks that are off.
+      - name: Staticcheck
+        run: |
+          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags=integration ./...
+
+      # output/ is where agents and local tools leave scratch files.
+      - name: No scratch files committed
+        run: |
+          files="$(git ls-files output)"
+          if [ -n "$files" ]; then
+            echo "::error::Scratch files are committed. Remove them with: git rm --cached -r output"
+            echo "$files"
+            exit 1
+          fi
+
+      # The Caddyfile with the Caddy version compose.prod.yaml runs (#25).
+      - name: Caddyfile is valid
+        run: |
+          image="$(sed -n 's/^ *image: \(caddy:.*\)$/\1/p' compose.prod.yaml)"
+          docker run --rm -e APP_DOMAIN=example.test -v "$PWD/caddy:/etc/caddy:ro" \
+            "$image" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+  # Known vulnerabilities in the Go and the frontend's dependencies (#94).
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # Only fails on vulnerabilities in code the app actually calls, the
+      # standard library's included.
+      - name: Go dependencies
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+      # Every package in bun.lock, also those only the build uses. A finding
+      # accepted for now is in osv-scanner.toml, with a reason and an end date.
+      - name: Frontend dependencies
+        run: |
+          docker run --rm -v "$PWD:/src:ro" \
+            ghcr.io/google/osv-scanner:v2.7.0@sha256:4f3b7e2c64b9d38a5febc5a7e4a3dfef1d1362f726dea7a2ef4762b46469fcd0 \
+            scan source --config=/src/osv-scanner.toml --lockfile=/src/frontend/bun.lock
+
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # The Go code sqlc generates from internal/db/queries must match the
+      # queries and migrations in this commit.
+      - name: Generated database code is current
+        run: docker run --rm -v "$PWD":/src -w /src sqlc/sqlc:1.31.1 diff
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: bun install --frozen-lockfile
+
+      # The image build runs them too, but a failure there only shows up as
+      # "Start the whole stack" failing.
+      - name: Frontend tests
+        working-directory: frontend
+        run: bun run test
+
+      # Every text a user can see comes from the Dutch and English dictionaries
+      # in frontend/src/i18n (#29).
+      - name: No text outside the dictionaries
+        working-directory: frontend
+        run: bun run check:i18n
+
+      # The Go tests serve the embedded frontend bundle, which is not committed.
+      - name: Build the frontend
+        working-directory: frontend
+        run: bun run build
+
+      # Random passwords for this run only; every database is thrown away with
+      # the runner.
+      - name: Generate database passwords
+        run: |
+          for name in POSTGRES_ADMIN POSTGRES_MIGRATE POSTGRES_APP POSTGRES_SCRAPER MONGO_ROOT MONGO_MIGRATE MONGO_APP; do
+            value=$(openssl rand -hex 24)
+            echo "::add-mask::$value"
+            echo "${name}_PASSWORD=$value" >> "$GITHUB_ENV"
+          done
+          value=$(openssl rand -base64 32)
+          echo "::add-mask::$value"
+          echo "APP_ENCRYPTION_KEY=$value" >> "$GITHUB_ENV"
+          value=$(openssl rand -base64 32)
+          echo "::add-mask::$value"
+          echo "SCRAPER_ENCRYPTION_KEY=$value" >> "$GITHUB_ENV"
+
+      # The real services and first-start scripts from compose.yaml, so the
+      # tests check the accounts a real install gets.
+      - name: Start Postgres and MongoDB
+        run: docker compose -f compose.yaml -f compose.dev.yaml up --detach --wait postgres mongo
+
+      # On a new volume the scrapers' login has no password until db-users
+      # sets it (02-scraper.sql), as on a real install; the real-login test needs it.
+      # This runner's own throwaway Postgres, with the generated passwords above.
+      - name: Set the scrapers' database password
+        run: docker compose -f compose.yaml -f compose.dev.yaml run --rm db-users
+
+      - name: Vet
+        run: go vet ./... && go vet -tags=integration ./...
+
+      - name: Test
+        env:
+          # A missing URL fails the database tests here instead of skipping them.
+          REQUIRE_DATABASE_TESTS: "1"
+          TEST_DATABASE_URL: postgres://postgres:${{ env.POSTGRES_ADMIN_PASSWORD }}@127.0.0.1:5432/postgres?sslmode=disable
+          TEST_MONGO_URL: mongodb://root:${{ env.MONGO_ROOT_PASSWORD }}@127.0.0.1:27017/?authSource=admin
+          TEST_MIGRATE_DATABASE_URL: postgres://monitor_migrate:${{ env.POSTGRES_MIGRATE_PASSWORD }}@127.0.0.1:5432/monitor?sslmode=disable
+          TEST_APP_DATABASE_URL: postgres://monitor_app:${{ env.POSTGRES_APP_PASSWORD }}@127.0.0.1:5432/monitor?sslmode=disable
+          TEST_SCRAPER_DATABASE_URL: postgres://monitor_scraper:${{ env.POSTGRES_SCRAPER_PASSWORD }}@127.0.0.1:5432/monitor?sslmode=disable
+          TEST_MIGRATE_MONGO_URL: mongodb://monitor_migrate:${{ env.MONGO_MIGRATE_PASSWORD }}@127.0.0.1:27017/?authSource=monitor
+          TEST_APP_MONGO_URL: mongodb://monitor_app:${{ env.MONGO_APP_PASSWORD }}@127.0.0.1:27017/?authSource=monitor
+        run: go test -race -count=1 -tags=integration ./...
+
+      # The image and the Compose wiring of a normal install: migrate signs in with
+      # the migrate accounts and must finish, then the app must come up healthy
+      # with the app accounts. Running migrate again must be a no-op.
+      - name: Start the whole stack
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.dev.yaml up --detach --build --wait
+          docker compose -f compose.yaml -f compose.dev.yaml run --rm migrate
+
+      - name: Logs
+        if: failure()
+        run: docker compose -f compose.yaml -f compose.dev.yaml logs

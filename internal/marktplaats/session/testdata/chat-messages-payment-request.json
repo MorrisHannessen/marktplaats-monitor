@@ -1,0 +1,54 @@
+{
+  "source": "synthetic",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "GET",
+    "url": "https://www.marktplaats.nl/messages/api/rpc/conversations.getMessagesForConversation?input={\"json\":{\"conversationId\":\"<CONVERSATION_ID>\"}}",
+    "headers": {
+      "cookie": "<COOKIE:session>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "vary": "Accept-Encoding, trpc-accept, accept"
+    },
+    "body": {
+      "result": {
+        "data": {
+          "messages": [
+            {
+              "id": "<MESSAGE_ID>",
+              "senderId": "<SELLER_ID>",
+              "isRead": false,
+              "receivedDate": "2026-11-18T12:10:00Z",
+              "data": {
+                "kind": "PaymentRequestMessageData",
+                "paymentRequestId": "<PAYMENT_REQUEST_ID>",
+                "amountCents": 2500,
+                "shippingCents": 695
+              }
+            },
+            {
+              "id": "<MESSAGE_ID>",
+              "senderId": "<USER_ID>",
+              "isRead": true,
+              "receivedDate": "2026-11-18T12:00:00Z",
+              "data": {
+                "kind": "TextMessageData",
+                "text": "<TEXT>"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "varies": [
+    "response.body.result.data.messages"
+  ],
+  "assumed": [],
+  "notes": "Made up: the chat after the seller's payment proposal. The message kind and its fields are guesses; only that create-payment takes a payment request ID is from Berichten's code. Replace when recorded on the test listing."
+}

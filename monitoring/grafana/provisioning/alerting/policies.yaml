@@ -1,0 +1,17 @@
+# One message when a problem starts and one when it's solved; while it lasts,
+# a reminder every 6 hours, so a weekend problem doesn't send hundreds.
+apiVersion: 1
+policies:
+  - orgId: 1
+    receiver: MM beheer
+    group_by: ["alertname"]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 6h
+    routes:
+      # A notice (notice=daily, the AI budget): one message a day, and none
+      # when it ends at midnight.
+      - receiver: MM beheer (melding)
+        object_matchers: [["notice", "=", "daily"]]
+        group_by: ["alertname"]
+        repeat_interval: 24h

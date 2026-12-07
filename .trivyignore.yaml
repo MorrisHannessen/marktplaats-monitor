@@ -1,0 +1,9 @@
+# Vulnerabilities in the image that CI accepts for now (#94,
+# docs/DEVELOPMENT.md#security-checks). Each needs a statement and an end date:
+# after expired_at the finding fails the scan again. For example:
+#
+# vulnerabilities:
+#   - id: CVE-2026-12345
+#     statement: Only reachable through a feature we don't use; the fix is not out yet.
+#     expired_at: 2027-01-31
+vulnerabilities: []

@@ -1,0 +1,30 @@
+{
+  "source": "public-doc",
+  "recorded": "2026-11-17",
+  "request": {
+    "method": "DELETE",
+    "url": "https://www.marktplaats.nl/v/api/delete-bid",
+    "headers": {
+      "content-type": "application/json",
+      "x-mp-xsrf": "<XSRF_TOKEN>",
+      "cookie": "<COOKIE:session>"
+    },
+    "body": {
+      "bidId": "<BID_ID>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "success": true
+    }
+  },
+  "varies": [],
+  "assumed": [
+    "response.status"
+  ],
+  "notes": "Only on listings with isRemovingBidEnabled. Bidder or seller. Not tried yet."
+}

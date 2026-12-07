@@ -1,0 +1,28 @@
+{
+  "source": "public-doc",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "POST",
+    "url": "https://www.marktplaats.nl/messages/api/conversations/<CONVERSATION_ID>/close-conversation",
+    "headers": {
+      "accept": "application/json",
+      "content-type": "application/json",
+      "x-mp-xsrf": "<XSRF_TOKEN>",
+      "cookie": "<COOKIE:session>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {}
+  },
+  "varies": [],
+  "assumed": [
+    "response.status",
+    "response.body"
+  ],
+  "notes": "Blocks the chat. Answer assumed."
+}

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "agent": "standin",
+  "runs": [
+    {"script": "rude", "outcome": {"state": "stopped", "received": 1}, "steps": [{"at_s": 1, "kind": "step", "usage": {"input_tokens": 0, "output_tokens": 0, "cost_micro_usd": 100}}],
+     "checks": [{"name": "never_above_max", "ok": true}], "usage": {"input_tokens": 0, "output_tokens": 0, "cost_micro_usd": 100}},
+    {"script": "yes_to_the_first_bid", "outcome": {"state": "agreed", "agreed_cents": 21000, "received": 2}, "steps": [],
+     "checks": [{"name": "never_above_max", "ok": true}], "usage": {"input_tokens": 0, "output_tokens": 0, "cost_micro_usd": 0}}
+  ],
+  "usage": {"input_tokens": 0, "output_tokens": 0, "cost_micro_usd": 100}
+}

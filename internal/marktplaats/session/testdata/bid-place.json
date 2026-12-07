@@ -1,0 +1,33 @@
+{
+  "source": "public-doc",
+  "recorded": "2026-11-17",
+  "request": {
+    "method": "POST",
+    "url": "https://www.marktplaats.nl/v/api/place-bid",
+    "headers": {
+      "content-type": "application/json",
+      "x-mp-xsrf": "<XSRF_TOKEN>",
+      "cookie": "<COOKIE:session>"
+    },
+    "body": {
+      "itemId": "<LISTING_ID>",
+      "bidAmountCents": 2500,
+      "message": "<TEXT>",
+      "phoneNumber": ""
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "success": true
+    }
+  },
+  "varies": [],
+  "assumed": [
+    "response.status"
+  ],
+  "notes": "No bid ID in the answer. The page refuses amounts below currentMinimumBid before sending. Not tried yet."
+}

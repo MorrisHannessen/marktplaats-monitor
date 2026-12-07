@@ -1,0 +1,27 @@
+{
+  "source": "recorded",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "GET",
+    "url": "https://www.marktplaats.nl/messages/api/rpc/conversations.getConversations?input={\"json\":{\"limit\":100,\"offset\":0}}",
+    "headers": {
+      "cookie": "<COOKIE:session>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "vary": "Accept-Encoding, trpc-accept, accept"
+    },
+    "body": {
+      "result": {
+        "data": []
+      }
+    }
+  },
+  "varies": [],
+  "assumed": [],
+  "notes": "The account had no chats. The site asks every 5 s while visible, every 30 s in the background."
+}

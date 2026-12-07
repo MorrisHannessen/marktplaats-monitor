@@ -1,0 +1,33 @@
+{
+  "source": "synthetic",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "POST",
+    "url": "https://www.marktplaats.nl/messages/api/p2p-payment/buy-it-now/payment",
+    "headers": {
+      "accept": "application/json",
+      "content-type": "application/json",
+      "x-mp-xsrf": "<XSRF_TOKEN>",
+      "cookie": "<COOKIE:session>"
+    },
+    "body": {
+      "itemId": "<LISTING_ID>",
+      "shippingOption": "<SHIPPING_OPTION>",
+      "addressId": "<ADDRESS_ID>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "paymentLink": "https://<PAYMENT_PROVIDER>/<TOKEN>"
+    }
+  },
+  "varies": [
+    "response.body.paymentLink"
+  ],
+  "assumed": [],
+  "notes": "The URL is from Berichten's code; body and answer are made up (that part of the page loads only in the checkout, which was not opened)."
+}

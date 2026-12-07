@@ -1,0 +1,426 @@
+name: marktplaats-monitor
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "5m"
+    max-file: "2"
+
+# The app, the scraper and the migrate step run the same image, with the same
+# hardening. Compose tags it per project and service (marktplaats-monitor-app,
+# -migrate, -scraper, -scraper-2 and -scraper-3); the layers are shared.
+x-monitor: &monitor
+  build: .
+  init: true
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  tmpfs:
+    - /tmp:size=16m,noexec,nosuid
+  logging: *logging
+
+# What every scraper service shares; each adds its SCRAPER_ID and its proxy.
+x-scraper: &scraper
+  <<: *monitor
+  entrypoint: ["marktplaats-scraper"]
+  command: ["run"]
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    postgres:
+      condition: service_healthy
+    mongo:
+      condition: service_healthy
+  restart: unless-stopped
+  # Stopping cancels the search it is in and lets go of the watch; that watch
+  # waits for its next interval, and a price check in progress fails.
+  stop_grace_period: 20s
+  # Healthy while its heartbeat reaches Postgres (every 30 seconds); the
+  # image's own check probes the web server, which the scraper does not run.
+  healthcheck:
+    test: ["CMD", "marktplaats-scraper", "healthcheck"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+    start_period: 10s
+    start_interval: 1s
+
+x-scraper-environment: &scraper-environment
+  # A scraper parses pages sellers control, so it gets no app key and signs in
+  # as monitor_scraper, which can't read the session, the credentials or the
+  # accounts (#137). The AI check opens the scrapers' copy of the OpenAI key
+  # with this key, which opens nothing else. The app writes that copy.
+  SCRAPER_ENCRYPTION_KEY: ${SCRAPER_ENCRYPTION_KEY:?set SCRAPER_ENCRYPTION_KEY in .env (openssl rand -base64 32)}
+  # The AI scam check on OpenAI's API (docs/SCAM.md). Empty means the default.
+  AI_MODEL: ${AI_MODEL:-}
+  AI_DAILY_BUDGET_USD: ${AI_DAILY_BUDGET_USD:-}
+  AI_PRICES: ${AI_PRICES:-}
+  AI_BASE_URL: ${AI_BASE_URL:-}
+  # The old name of AI_MODEL, still read for one release.
+  CHATGPT_MODEL: ${CHATGPT_MODEL:-}
+  DATABASE_URL: postgres://monitor_scraper:${POSTGRES_SCRAPER_PASSWORD:?set POSTGRES_SCRAPER_PASSWORD in .env}@postgres:5432/monitor?sslmode=disable
+  # MongoDB holds only what Marktplaats shows; the scrapers share the app's
+  # login there, which can't delete or change the schema.
+  MONGO_URL: mongodb://monitor_app:${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env}@mongo:27017/?authSource=monitor
+  MONGO_DB: monitor
+
+services:
+  # One-shot: applies the Postgres migrations and sets up the MongoDB
+  # collections, validators and indexes, then exits. It is the only service
+  # that signs in with accounts allowed to change the schema. The app starts
+  # only after it succeeded, and checks the schema versions but never changes
+  # them. `docker compose up` runs it again every time; with nothing to do it
+  # finishes in well under a second. To update a running stack, run
+  # `docker compose run --rm migrate` before `up` (docs/OPERATIONS.md): `up` removes
+  # the old app container before migrate runs. Its login is also the only one that
+  # may change a role: `docker compose run --rm migrate make-admin <email>`, and
+  # the only one that may delete listings: `prune-listings` (nightly) and
+  # `forget-seller [-yes] <link>` (docs/OPERATIONS.md, Sellers' data).
+  # One-shot, before migrate: creates the scrapers' database login when it is
+  # missing and sets its password (config/postgres-init/02-scraper.sql), as the
+  # superuser, the only account that may create one (#137). On a new volume the
+  # first-start scripts did this already; running it again changes nothing.
+  db-users:
+    image: postgres:18.6-alpine
+    entrypoint: ["psql"]
+    command: ["-h", "postgres", "-U", "postgres", "-d", "postgres", "-q", "-f", "/scripts/02-scraper.sql"]
+    environment:
+      PGPASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD in .env}
+      POSTGRES_SCRAPER_PASSWORD: ${POSTGRES_SCRAPER_PASSWORD:?set POSTGRES_SCRAPER_PASSWORD in .env}
+    volumes:
+      - ./config/postgres-init/02-scraper.sql:/scripts/02-scraper.sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    healthcheck:
+      disable: true
+    read_only: true
+    user: "70:70"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *logging
+
+  migrate:
+    <<: *monitor
+    command: ["migrate"]
+    environment:
+      DATABASE_URL: postgres://monitor_migrate:${POSTGRES_MIGRATE_PASSWORD:?set POSTGRES_MIGRATE_PASSWORD in .env}@postgres:5432/monitor?sslmode=disable
+      MONGO_URL: mongodb://monitor_migrate:${MONGO_MIGRATE_PASSWORD:?set MONGO_MIGRATE_PASSWORD in .env}@mongo:27017/?authSource=monitor
+      MONGO_DB: monitor
+      # How long MongoDB keeps the record of each search (the TTL index on
+      # searches.fetched_at). Changing it takes effect on the next `up`.
+      SEARCH_RETENTION_DAYS: ${SEARCH_RETENTION_DAYS:-30}
+      # The site's address, for the link `reset-password <email>` prints (#16).
+      APP_URL: ${APP_URL:-}
+      # The app's email switch (below), so `reset-password` says whether
+      # choosing the password is emailed.
+      MAIL_ENABLED: ${MAIL_ENABLED:-}
+    depends_on:
+      # Its migration grants the scrapers' login, which must exist by then.
+      db-users:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+    restart: "no"
+    # The image's health check probes the web server, which migrate does not run.
+    healthcheck:
+      disable: true
+
+  # The web app: sign-in, the dashboard and its API, and the sender of the
+  # Telegram alerts the scraper queues. It never calls marktplaats.nl.
+  app:
+    <<: *monitor
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    environment:
+      # Host names besides localhost the app answers to, comma separated, and
+      # the reverse proxy (Caddy) whose X-Forwarded-For it trusts (docs/OPERATIONS.md).
+      APP_HOSTS: ${APP_HOSTS:-}
+      APP_TRUSTED_PROXIES: ${APP_TRUSTED_PROXIES:-}
+      # /metrics for the monitoring (#28, docs/MONITORING.md), on a port of its
+      # own that isn't published and that Caddy never serves.
+      METRICS_ADDR: ":9101"
+      # This build ignores these two. Only a rollback to the release before
+      # roles (#15) reads them, which won't start without them. Remove them here
+      # and in .env one release later.
+      APP_USERNAME: ${APP_USERNAME:-}
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      # The site's address, for the links in the Telegram bot's messages and in
+      # emails. Empty: the bot leaves the link out, and the password reset form
+      # sends nothing.
+      APP_URL: ${APP_URL:-}
+      # The email provider (#16, docs/OPERATIONS.md). Without SMTP_HOST, emails
+      # wait in the outbox and expire there. Locally, the dev profile's Mailpit
+      # catches them: SMTP_HOST=mailpit, SMTP_PORT=1025, SMTP_TLS=none.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_TLS: ${SMTP_TLS:-starttls}
+      # A second provider for what the first refuses, such as when its monthly
+      # limit is used up: the email goes out through this one at once. Empty
+      # SMTP_FALLBACK_HOST: only the first.
+      SMTP_FALLBACK_HOST: ${SMTP_FALLBACK_HOST:-}
+      SMTP_FALLBACK_PORT: ${SMTP_FALLBACK_PORT:-587}
+      SMTP_FALLBACK_USERNAME: ${SMTP_FALLBACK_USERNAME:-}
+      SMTP_FALLBACK_PASSWORD: ${SMTP_FALLBACK_PASSWORD:-}
+      SMTP_FALLBACK_TLS: ${SMTP_FALLBACK_TLS:-starttls}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
+      # Where the question form on the homepage ("Nog vragen?") sends its
+      # messages, with the visitor's address as Reply-To. Empty: the form
+      # answers that email is off.
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+      # false switches email off while the provider can't send yet
+      # (docs/OPERATIONS.md, Email off): sign-up makes the account at once,
+      # without a code, what needs an email answers that email is off, nothing
+      # is queued or sent, and the SMTP settings above are ignored. Empty or
+      # true: email on.
+      MAIL_ENABLED: ${MAIL_ENABLED:-}
+      # The total email budget, an hour and a day (docs/OPERATIONS.md). Empty
+      # means 40 and 90.
+      MAIL_BUDGET_HOUR: ${MAIL_BUDGET_HOUR:-}
+      MAIL_BUDGET_DAY: ${MAIL_BUDGET_DAY:-}
+      # Seals the credentials in Postgres. The previous key is only set while
+      # changing keys (docs/OPERATIONS.md).
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?set APP_ENCRYPTION_KEY in .env (openssl rand -base64 32)}
+      APP_ENCRYPTION_KEY_PREVIOUS: ${APP_ENCRYPTION_KEY_PREVIOUS:-}
+      # Seals the scrapers' copy of the OpenAI key, which they open with it (#137).
+      # It must differ from the app key: the app refuses to start otherwise.
+      SCRAPER_ENCRYPTION_KEY: ${SCRAPER_ENCRYPTION_KEY:?set SCRAPER_ENCRYPTION_KEY in .env (openssl rand -base64 32)}
+      MARKTPLAATS_CLIENT_ID: ${MARKTPLAATS_CLIENT_ID:-}
+      MARKTPLAATS_CLIENT_SECRET: ${MARKTPLAATS_CLIENT_SECRET:-}
+      MARKTPLAATS_REDIRECT_URI: ${MARKTPLAATS_REDIRECT_URI:-}
+      MARKTPLAATS_SCOPE: ${MARKTPLAATS_SCOPE:-}
+      # The AI scam check, the same as the scrapers' (above).
+      AI_MODEL: ${AI_MODEL:-}
+      AI_DAILY_BUDGET_USD: ${AI_DAILY_BUDGET_USD:-}
+      AI_PRICES: ${AI_PRICES:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      CHATGPT_MODEL: ${CHATGPT_MODEL:-}
+      # For /metrics: the buyer's budget (the buyer service runs it).
+      AI_BUYER_DAILY_BUDGET_USD: ${AI_BUYER_DAILY_BUDGET_USD:-}
+      # The AI buyer's sender (#75): off unless true.
+      BUYER_SEND_ENABLED: ${BUYER_SEND_ENABLED:-}
+      # The AI buyer's caps per account (#83, docs/OPERATIONS.md).
+      BUYER_OPEN_CAP: ${BUYER_OPEN_CAP:-}
+      BUYER_MESSAGE_DAY_CAP: ${BUYER_MESSAGE_DAY_CAP:-}
+      BUYER_BID_DAY_CAP: ${BUYER_BID_DAY_CAP:-}
+      BUYER_HELD_FOR: ${BUYER_HELD_FOR:-}
+      BUYER_AI_DISCLOSURE: ${BUYER_AI_DISCLOSURE:-}
+      # The bot's update loop holds a connection nonstop, the alert sender two
+      # during a send and the email sender two during a round, while pgx's
+      # default can be as low as 4.
+      DATABASE_URL: postgres://monitor_app:${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}@postgres:5432/monitor?sslmode=disable&pool_max_conns=10
+      MONGO_URL: mongodb://monitor_app:${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env}@mongo:27017/?authSource=monitor
+      MONGO_DB: monitor
+    volumes:
+      - ./config:/app/config:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 20s
+
+  # The scrapers search Marktplaats: they take due watches and price checks
+  # from Postgres, store what they find and queue the alerts. Every one keeps
+  # 60 seconds between its searches, so it keeps 5 products on time (one check
+  # per 5 minutes each). They work in the order of their SCRAPER_ID, as many
+  # as the products that are on need: the others stand by and search nothing,
+  # until there are more products or a scraper before them goes away
+  # (docs/SCRAPERS.md). These three are the most that run; the admin's
+  # Scrapers page shows them.
+  scraper:
+    <<: *scraper
+    environment:
+      <<: *scraper-environment
+      SCRAPER_ID: scraper-1
+      # Optional: this scraper's Marktplaats requests go through this proxy.
+      # Empty: straight from the server, as before.
+      PROXY_URL: ${SCRAPER_1_PROXY_URL:-}
+
+  scraper-2:
+    <<: *scraper
+    environment:
+      <<: *scraper-environment
+      SCRAPER_ID: scraper-2
+      PROXY_URL: ${SCRAPER_2_PROXY_URL:-}
+
+  scraper-3:
+    <<: *scraper
+    environment:
+      <<: *scraper-environment
+      SCRAPER_ID: scraper-3
+      PROXY_URL: ${SCRAPER_3_PROXY_URL:-}
+
+  # The AI buyer (#78, docs/BUYER.md): takes the negotiations' steps with
+  # OpenAI's API and the key of the AI scam check. Off by default: it starts
+  # only with the profile buyer (docker compose --profile buyer up -d) and runs only
+  # with BUYER_AGENT=on. Until #75 it sends nothing to Marktplaats.
+  buyer:
+    <<: *monitor
+    profiles: [buyer]
+    command: ["buyer"]
+    environment:
+      BUYER_AGENT: ${BUYER_AGENT:-}
+      AI_BUYER_MODEL: ${AI_BUYER_MODEL:-}
+      AI_BUYER_DAILY_BUDGET_USD: ${AI_BUYER_DAILY_BUDGET_USD:-}
+      AI_BUYER_ACCOUNT_DAILY_USD: ${AI_BUYER_ACCOUNT_DAILY_USD:-}
+      # The AI buyer's caps per account (#83, docs/OPERATIONS.md).
+      BUYER_OPEN_CAP: ${BUYER_OPEN_CAP:-}
+      BUYER_MESSAGE_DAY_CAP: ${BUYER_MESSAGE_DAY_CAP:-}
+      BUYER_BID_DAY_CAP: ${BUYER_BID_DAY_CAP:-}
+      BUYER_HELD_FOR: ${BUYER_HELD_FOR:-}
+      BUYER_AI_DISCLOSURE: ${BUYER_AI_DISCLOSURE:-}
+      AI_PRICES: ${AI_PRICES:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?set APP_ENCRYPTION_KEY in .env (openssl rand -base64 32)}
+      APP_ENCRYPTION_KEY_PREVIOUS: ${APP_ENCRYPTION_KEY_PREVIOUS:-}
+      DATABASE_URL: postgres://monitor_app:${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}@postgres:5432/monitor?sslmode=disable&pool_max_conns=4
+      MONGO_URL: mongodb://monitor_app:${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env}@mongo:27017/?authSource=monitor
+      MONGO_DB: monitor
+    volumes:
+      - ./config:/app/config:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 20s
+    # The image's check probes the web server, which this service doesn't run.
+    healthcheck:
+      disable: true
+
+  # No published ports: only services on this Compose network can connect.
+  postgres:
+    image: postgres:18.6-alpine
+    environment:
+      # The superuser is only for administration; migrate signs in as
+      # monitor_migrate and the app as monitor_app.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD in .env}
+      # Read by config/postgres-init/01-roles.sql on first start only.
+      POSTGRES_MIGRATE_PASSWORD: ${POSTGRES_MIGRATE_PASSWORD:?set POSTGRES_MIGRATE_PASSWORD in .env}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}
+      # Not the scrapers' password: db-users sets that one (02-scraper.sql), so
+      # this service's settings, and the database, stay as they were.
+    volumes:
+      # Postgres 18+ images keep data under a versioned subdirectory of this path.
+      - postgres-data:/var/lib/postgresql
+      - ./config/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # TCP, not the Unix socket: the temporary server that runs init scripts
+      # on first start only listens on the socket, so this stays unhealthy until
+      # the real server is up.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "monitor_app", "-d", "monitor"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # The entrypoint starts as root, takes ownership of the data directory, then
+    # switches to the postgres user.
+    cap_add:
+      - CHOWN
+      - DAC_READ_SEARCH
+      - FOWNER
+      - SETGID
+      - SETUID
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+      - /var/run/postgresql:size=1m,noexec,nosuid
+    stop_grace_period: 30s
+    logging: *logging
+
+  # Product data from Marktplaats: listings, sellers and the searches that found them.
+  mongo:
+    image: mongo:9.0.4
+    # By default mongod gives its cache half of the host's RAM; keep it small on
+    # a server shared with Postgres and the app.
+    command: ["--wiredTigerCacheSizeGB", "0.25"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
+      MONGO_INITDB_DATABASE: monitor
+      # Read by config/mongo-init/01-users.js on first start only.
+      MONGO_MIGRATE_PASSWORD: ${MONGO_MIGRATE_PASSWORD:?set MONGO_MIGRATE_PASSWORD in .env}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env}
+    volumes:
+      - mongo-data:/data/db
+      - ./config/mongo-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # The container hostname, not localhost: the temporary server that runs
+      # init scripts on first start only binds 127.0.0.1. HOME=/tmp keeps
+      # mongosh's history and logs out of the data volume.
+      test: ["CMD-SHELL", "HOME=/tmp mongosh --quiet --host \"$$(hostname)\" --eval 'db.adminCommand(\"ping\").ok' | grep -qx 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # The entrypoint starts as root, takes ownership of /data/db, then switches
+    # to the mongodb user.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+      # The image declares this volume, but only sharded-cluster config servers
+      # use it; tmpfs stops Compose leaving an anonymous volume behind.
+      - /data/configdb:size=1m,noexec,nosuid
+    stop_grace_period: 30s
+    logging: *logging
+
+  # Only with the dev profile (COMPOSE_PROFILES=dev in .env): catches every
+  # email the app sends, so nothing reaches a real inbox. Its inbox is at
+  # http://127.0.0.1:8025; the app reaches its SMTP side as mailpit:1025.
+  mailpit:
+    image: axllent/mailpit:v1.33.0
+    profiles: [dev]
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    environment:
+      MP_MAX_MESSAGES: 500
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+      - /data:size=64m,noexec,nosuid
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  postgres-data:
+  mongo-data:

@@ -1,0 +1,83 @@
+// Alloy in the monitoring stack (monitoring/compose.yaml): the host's metrics
+// to Prometheus, and the logs of the containers and the host's journal to Loki.
+
+// The host: CPU, memory, disk. The container sees the host's /proc, /sys and /
+// under /host.
+prometheus.exporter.unix "host" {
+	procfs_path = "/host/proc"
+	sysfs_path  = "/host/sys"
+	rootfs_path = "/host/root"
+
+	filesystem {
+		mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker/.+)($|/)"
+		fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|mqueue|nsfs|overlay|proc|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tmpfs|tracefs)$"
+	}
+}
+
+prometheus.scrape "host" {
+	targets         = prometheus.exporter.unix.host.targets
+	scrape_interval = "30s"
+	forward_to      = [prometheus.remote_write.local.receiver]
+}
+
+prometheus.remote_write "local" {
+	endpoint {
+		url = "http://prometheus:9090/api/v1/write"
+	}
+}
+
+// The host's journal: sshd and the rest of the system, labelled by
+// systemd unit and priority (error, warning, info, ...). The containers log
+// here too (logging driver journald, #170), labelled by container, Compose
+// service and project, so Alloy needs no Docker API, which would also show it
+// every container's environment.
+loki.relabel "journal" {
+	forward_to = []
+
+	// Neither unit nor level for a container's lines: their unit is
+	// docker.service, which would mix them with dockerd's own, and Docker files
+	// all of a container's stderr at "err", while the app's own level is in
+	// the line (level=ERROR).
+	rule {
+		source_labels = ["__journal_container_name", "__journal__systemd_unit"]
+		separator     = ";"
+		regex         = ";(.+)"
+		target_label  = "unit"
+	}
+
+	rule {
+		source_labels = ["__journal_container_name", "__journal_priority_keyword"]
+		separator     = ";"
+		regex         = ";(.+)"
+		target_label  = "level"
+	}
+
+	rule {
+		source_labels = ["__journal_container_name"]
+		target_label  = "container"
+	}
+
+	rule {
+		source_labels = ["__journal_com_docker_compose_service"]
+		target_label  = "service"
+	}
+
+	rule {
+		source_labels = ["__journal_com_docker_compose_project"]
+		target_label  = "project"
+	}
+}
+
+loki.source.journal "host" {
+	path          = "/var/log/journal"
+	max_age       = "12h"
+	relabel_rules = loki.relabel.journal.rules
+	labels        = {source = "journal"}
+	forward_to    = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

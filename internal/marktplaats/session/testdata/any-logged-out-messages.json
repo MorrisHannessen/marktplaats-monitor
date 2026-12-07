@@ -1,0 +1,22 @@
+{
+  "source": "recorded",
+  "recorded": "2026-11-18",
+  "request": {
+    "method": "GET",
+    "url": "https://www.marktplaats.nl/messages/api/rpc/conversations.getConversations?input={\"json\":{\"limit\":100,\"offset\":0}}",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-type": "text/plain; charset=utf-8"
+    },
+    "body": "Unauthorized"
+  },
+  "varies": [],
+  "assumed": [
+    "response.body"
+  ],
+  "notes": "Seen on getConversations and /header/messages/message-count only; other /messages/api calls are likely the same. The body was 12 bytes of plain text; its words were not read, so the body here is a guess."
+}

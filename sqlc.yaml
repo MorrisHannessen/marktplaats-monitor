@@ -1,0 +1,45 @@
+# sqlc turns the SQL in internal/db/queries into typed Go functions in
+# internal/db, checked against the schema the goose migrations build. After
+# changing a query or a migration, regenerate with:
+#
+#   docker run --rm -v "$PWD":/src -w /src sqlc/sqlc:1.31.1 generate
+#
+# CI fails when the generated code is out of date (sqlc diff).
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/db/queries
+    gen:
+      go:
+        package: db
+        out: internal/db
+        sql_package: pgx/v5
+        output_db_file_name: queries.go
+        output_models_file_name: models.go
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        initialisms: [id, url, ai]
+        overrides:
+          # IDs travel as their text form: they end up in URLs, JSON and
+          # MongoDB documents.
+          - db_type: uuid
+            go_type: string
+          - db_type: uuid
+            nullable: true
+            go_type:
+              type: string
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              import: time
+              type: Time
+              pointer: true
+          - db_type: citext
+            go_type: string
+          # A date travels as midnight UTC of that date (ai.Day).
+          - db_type: date
+            go_type: time.Time

@@ -1,0 +1,39 @@
+{
+  "source": "public-doc",
+  "recorded": "2026-11-17",
+  "request": {
+    "method": "POST",
+    "url": "https://www.marktplaats.nl/identity/v2/api/login",
+    "headers": {
+      "content-type": "application/json",
+      "x-mp-xsrf": "<XSRF_TOKEN>"
+    },
+    "body": {
+      "email": "<EMAIL>",
+      "password": "<PASSWORD>",
+      "rememberMe": true,
+      "threatMetrix": {
+        "domain": "<THREATMETRIX_DOMAIN>",
+        "pageID": 14,
+        "signature": "<TOKEN>",
+        "timestamp": "<TIMESTAMP>",
+        "uuid": "<TOKEN>"
+      }
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "code": "VERIFICATION_REQUESTS_BLOCKED",
+      "message": "VERIFICATION_REQUESTS_BLOCKED"
+    }
+  },
+  "varies": [],
+  "assumed": [
+    "response.status"
+  ],
+  "notes": "Too many codes asked or wrong: the page says to wait a few hours. VERIFICATION_CODE_BLOCKED looks the same. Status assumed."
+}
